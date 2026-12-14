@@ -1,0 +1,56 @@
+# Build image for FlatBuffersEmbedded. Every version and checksum lives in
+# toolchain.lock; build with the minimal context `Containers/`:
+#
+#   . Containers/toolchain.lock
+#   podman build --build-arg BASE_IMAGE="$BASE_IMAGE" \
+#     -t localhost/flatbuffers-embedded:dev -f Containers/Containerfile Containers
+#
+# Scripts/podman-test.sh does this for you.
+
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+SHELL ["/bin/sh", "-eu", "-c"]
+ENV DEBIAN_FRONTEND=noninteractive
+COPY toolchain.lock /opt/toolchain/toolchain.lock
+
+# System packages at the exact versions from toolchain.lock.
+RUN . /opt/toolchain/toolchain.lock; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends $APT_PACKAGES; \
+    rm -rf /var/lib/apt/lists/*
+
+# Node.js with checksum verification for the container architecture.
+RUN . /opt/toolchain/toolchain.lock; \
+    case "$(uname -m)" in \
+      aarch64) arch=arm64; sum="$NODE_SHA256_ARM64" ;; \
+      x86_64) arch=x64; sum="$NODE_SHA256_X64" ;; \
+      *) echo "unsupported architecture $(uname -m)" >&2; exit 1 ;; \
+    esac; \
+    file="node-v${NODE_VERSION}-linux-${arch}.tar.xz"; \
+    curl -fsSLo "/tmp/$file" "https://nodejs.org/dist/v${NODE_VERSION}/$file"; \
+    echo "$sum  /tmp/$file" | sha256sum -c -; \
+    tar -xJf "/tmp/$file" -C /usr/local --strip-components=1 --no-same-owner; \
+    rm "/tmp/$file"; \
+    node --version; npm --version
+
+# flatc from a pinned tag, verified against the pinned commit.
+RUN . /opt/toolchain/toolchain.lock; \
+    git clone --quiet --depth 1 --branch "$FLATBUFFERS_TAG" \
+      https://github.com/google/flatbuffers.git /tmp/flatbuffers; \
+    test "$(git -C /tmp/flatbuffers rev-parse HEAD)" = "$FLATBUFFERS_COMMIT"; \
+    cmake -S /tmp/flatbuffers -B /tmp/flatbuffers/build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+      -DFLATBUFFERS_BUILD_TESTS=OFF -DFLATBUFFERS_BUILD_FLATLIB=OFF \
+      -DFLATBUFFERS_BUILD_FLATHASH=OFF -DFLATBUFFERS_BUILD_FLATC=ON; \
+    ninja -C /tmp/flatbuffers/build flatc; \
+    install -m 0755 /tmp/flatbuffers/build/flatc /usr/local/bin/flatc; \
+    rm -rf /tmp/flatbuffers; \
+    flatc --version
+
+# Swift SDK for WebAssembly (checksum enforced by `swift sdk install`).
+RUN . /opt/toolchain/toolchain.lock; \
+    swift sdk install "$SWIFT_WASM_SDK_URL" --checksum "$SWIFT_WASM_SDK_SHA256"; \
+    swift sdk list
+
+WORKDIR /work

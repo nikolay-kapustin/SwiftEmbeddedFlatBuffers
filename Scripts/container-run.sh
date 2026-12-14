@@ -1,0 +1,61 @@
+#!/bin/sh
+# Entry point INSIDE the build container (started by Scripts/podman-test.sh).
+# /src is the read-only project, /work a throw-away volume, /artifacts the
+# only writable host directory. Copies an explicit file list (no .git, no
+# local settings or secrets) and runs the requested profile.
+set -eu
+
+profile=${1:?usage: container-run.sh host|embedded|wasm|cortex-m0|rv32|all}
+
+cd /src
+tar -cf - Package.swift Sources Tests Integration Scripts Containers/toolchain.lock \
+  | tar -C /work -xf -
+cd /work
+
+out=/artifacts/$profile
+mkdir -p "$out"
+
+run_host() {
+  swift --version
+  swift build --build-tests
+  swift test
+  swift test -c release -Xswiftc -enable-testing
+}
+
+run_embedded() {
+  sh Scripts/build-embedded.sh
+  sh Scripts/compile-checks.sh
+  mkdir -p "$out/embedded"
+  cp -R .build/embedded/. "$out/embedded/"
+}
+
+run_probe() {
+  sh Scripts/build-probe.sh "$1"
+  mkdir -p "$out/probe-$1"
+  cp -R ".build/probe/$1/." "$out/probe-$1/"
+}
+
+run_tools() {
+  flatc --version
+  node --version
+  qemu-system-arm --version | head -n 1
+  qemu-system-riscv32 --version | head -n 1
+  swift sdk list
+}
+
+case "$profile" in
+  host) run_host ;;
+  embedded) run_embedded ;;
+  wasm|cortex-m0|rv32) run_probe "$profile" ;;
+  tools) run_tools ;;
+  all)
+    run_tools
+    run_host
+    run_embedded
+    run_probe wasm
+    run_probe cortex-m0
+    run_probe rv32
+    ;;
+  *) echo "unknown profile: $profile" >&2; exit 2 ;;
+esac
+echo "profile $profile: OK"

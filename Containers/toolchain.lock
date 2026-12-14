@@ -1,0 +1,29 @@
+# Toolchain lock for the FlatBuffersEmbedded build image.
+# Plain KEY=value lines: sourced by Containers/Containerfile and by
+# Scripts/podman-test.sh. Changing any value requires rebuilding the image
+# and re-running `sh Scripts/podman-test.sh all`.
+
+# Multi-arch index of docker.io/library/swift:6.4.3-noble (linux/amd64 + linux/arm64).
+BASE_IMAGE=docker.io/library/swift@sha256:4ed5e0210b244aab174450e0b79014c17db60c63c6daf0709347fe50c767293a
+SWIFT_VERSION=6.4.3
+
+# Exact Ubuntu 24.04 package versions (same on amd64 and arm64).
+# snapshot.ubuntu.com serves amd64 only (ubuntu-ports returns 401), so the
+# versions are pinned instead: when Ubuntu supersedes one, `apt-get install`
+# fails loudly and this line must be updated deliberately.
+APT_PACKAGES="ca-certificates=20261130ubuntu0.24.04.1 curl=8.5.0-2ubuntu10.16 xz-utils=5.6.1+really5.4.5-1ubuntu0.4 python3=3.12.3-0ubuntu2.1 cmake=3.28.3-1build7 ninja-build=1.11.1-2 qemu-system-arm=1:8.2.2+ds-0ubuntu1.20 qemu-system-misc=1:8.2.2+ds-0ubuntu1.20"
+
+# Swift SDK for WebAssembly; the bundle provides both *_wasm and *_wasm-embedded.
+SWIFT_WASM_SDK_URL=https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz
+SWIFT_WASM_SDK_SHA256=5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+
+# Node.js (official tarballs, SHASUMS256.txt of the release).
+NODE_VERSION=24.22.3
+NODE_SHA256_ARM64=6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
+NODE_SHA256_X64=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
+
+# flatc, built from source for the container architecture (official Linux
+# binaries are x86_64 only). 25.9.23 matches the newest npm `flatbuffers`
+# package, so flatc and the JS reference come from one release.
+FLATBUFFERS_TAG=v25.9.23
+FLATBUFFERS_COMMIT=187240970746d00bbd26b0f5873ed54d2477f9f3

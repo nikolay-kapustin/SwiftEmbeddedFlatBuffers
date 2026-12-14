@@ -1,0 +1,127 @@
+#!/bin/sh
+# Builds and runs the stage-1 smoke probe for one target inside the build
+# image: wasm | cortex-m0 | rv32. Links the separately compiled embedded core
+# with a client module, audits the final image (no undefined symbols, no
+# allocator) and runs it (Node.js or QEMU) with a time limit.
+# Output: .build/probe/<target>/ (ELF/wasm, link map, nm, logs).
+set -eu
+
+target=${1:?usage: build-probe.sh wasm|cortex-m0|rv32}
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$root"
+
+case "$target" in
+  wasm) triple=wasm32-unknown-none-wasm ;;
+  cortex-m0) triple=armv6m-none-none-eabi ;;
+  rv32) triple=riscv32-none-none-eabi ;;
+  *) echo "unknown probe target: $target" >&2; exit 2 ;;
+esac
+
+# RV32 configuration for QEMU virt until the real board is chosen.
+RV32_MARCH=${RV32_MARCH:-rv32imac_zicsr}
+RV32_MABI=${RV32_MABI:-ilp32}
+
+dir=.build/probe/$target
+rm -rf "$dir"
+mkdir -p "$dir"
+
+extra_swift=""
+if [ "$target" = rv32 ]; then
+  extra_swift="-Xcc -march=$RV32_MARCH -Xcc -mabi=$RV32_MABI"
+fi
+export EMBEDDED_EXTRA_FLAGS="$extra_swift"
+TRIPLES=$triple sh Scripts/build-embedded.sh
+
+core=.build/embedded/$triple
+common="-swift-version 6 -parse-as-library -enable-experimental-feature Embedded -enable-experimental-feature Lifetimes -wmo -Osize -no-allocations -Xfrontend -function-sections"
+# shellcheck disable=SC2086
+swiftc $common $extra_swift -target "$triple" -module-name Probe -I "$core/modules" \
+  -c Integration/Probe/Probe.swift -o "$dir/Probe.o"
+
+objects="$dir/Probe.o $core/FlatBuffersCore.o $dir/runtime.o"
+cflags="-Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Wall -Werror"
+
+case "$target" in
+  wasm)
+    # shellcheck disable=SC2086
+    clang --target=wasm32-unknown-unknown $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
+    # shellcheck disable=SC2086
+    wasm-ld --no-entry --export-memory --export=fb_probe --gc-sections \
+      -Map="$dir/probe.map" -o "$dir/probe.wasm" $objects
+    image=$dir/probe.wasm
+    ;;
+  cortex-m0)
+    arm="--target=armv6m-none-eabi -mcpu=cortex-m0 -mthumb"
+    # shellcheck disable=SC2086
+    clang $arm $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
+    # shellcheck disable=SC2086
+    clang $arm -c Integration/MCU/cortex-m0/startup.S -o "$dir/startup.o"
+    # shellcheck disable=SC2086
+    ld.lld -T Integration/MCU/cortex-m0/link.ld --gc-sections -Map="$dir/probe.map" \
+      -o "$dir/probe.elf" "$dir/startup.o" $objects
+    image=$dir/probe.elf
+    ;;
+  rv32)
+    rv="--target=riscv32-unknown-elf -march=$RV32_MARCH -mabi=$RV32_MABI"
+    # shellcheck disable=SC2086
+    clang $rv $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
+    # shellcheck disable=SC2086
+    clang $rv -c Integration/MCU/rv32/startup.S -o "$dir/startup.o"
+    # shellcheck disable=SC2086
+    ld.lld -T Integration/MCU/rv32/link.ld --gc-sections -Map="$dir/probe.map" \
+      -o "$dir/probe.elf" "$dir/startup.o" $objects
+    image=$dir/probe.elf
+    ;;
+esac
+
+# --- Audit of the final image -------------------------------------------
+llvm-nm "$image" > "$dir/nm.txt" 2>&1 || true
+if [ "$target" != wasm ]; then
+  undefined=$(llvm-nm -u "$image")
+  if [ -n "$undefined" ]; then
+    echo "audit: undefined symbols in $image:"; echo "$undefined"; exit 1
+  fi
+fi
+if grep -Ew '(_?malloc|_?calloc|_?realloc|_?free|_?posix_memalign|_?aligned_alloc|swift_allocObject|swift_slowAlloc|swift_allocBox|swift_allocEmptyBox)' "$dir/nm.txt"; then
+  echo "audit: allocator symbol present in $image"; exit 1
+fi
+echo "audit: $target image has no undefined or allocator symbols"
+
+# --- Run ----------------------------------------------------------------
+case "$target" in
+  wasm)
+    # No pipe: the exit status must be node's, not tee's.
+    node Integration/Wasm/run-probe.mjs "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?
+    cat "$dir/run.log"
+    if [ "$status" -ne 0 ]; then echo "wasm: FAIL (node exit $status)"; exit 1; fi
+    ;;
+  cortex-m0)
+    # Vector table at 0: initial SP inside RAM, Reset handler with Thumb bit.
+    llvm-objdump -s -j .vectors "$image" > "$dir/vectors.txt"
+    llvm-objcopy -O binary --only-section=.vectors "$image" "$dir/vectors.bin"
+    python3 - "$dir/vectors.bin" <<'PY'
+import struct, sys
+out = open(sys.argv[1], "rb").read()
+sp, reset = struct.unpack_from("<II", out, 0)
+assert 0x20000000 < sp <= 0x20004000 and sp % 8 == 0, hex(sp)
+assert reset & 1 == 1, "Reset handler without Thumb bit: " + hex(reset)
+print(f"vectors: SP=0x{sp:08x} Reset=0x{reset:08x} (Thumb)")
+PY
+    llvm-objdump -d --triple=thumbv6m-none-eabi "$image" > "$dir/disasm.txt"
+    timeout 20 qemu-system-arm -M microbit -nographic -monitor none -serial none \
+      -semihosting-config enable=on,target=native -kernel "$image" > "$dir/run.log" 2>&1 \
+      && status=0 || status=$?
+    cat "$dir/run.log"
+    if [ "$status" -ne 0 ]; then echo "cortex-m0: FAIL (qemu exit $status)"; exit 1; fi
+    echo "cortex-m0: PASS (fb_probe(41) == 42, semihosting exit 0)"
+    ;;
+  rv32)
+    llvm-readelf -A "$image" > "$dir/attributes.txt" 2>&1 || true
+    llvm-objdump -d "$image" > "$dir/disasm.txt"
+    timeout 20 qemu-system-riscv32 -M virt -bios none -nographic -monitor none -serial none \
+      -kernel "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?
+    cat "$dir/run.log"
+    if [ "$status" -ne 0 ]; then echo "rv32: FAIL (qemu exit $status)"; exit 1; fi
+    echo "rv32: PASS (fb_probe(41) == 42, test finisher 0x5555)"
+    ;;
+esac
