@@ -46,10 +46,30 @@ extension TableReader {
         guard let p = try fieldPosition(slot: slot, width: 4, alignment: 4) else {
             return nil
         }
-        let u = loadLittleEndian(UInt32.self, from: bytes, at: p)
-        guard u >= 4 else { throw .invalidOffset }
-        // count − p fits in UInt32 (count < 2³¹); compare before narrowing.
-        guard u <= UInt32(truncatingIfNeeded: bytes.count &- p) else { throw .outOfBounds }
-        return p &+ Int(truncatingIfNeeded: u)
+        return try forwardTarget(in: bytes, word: p)
     }
+}
+
+/// Target `p + U32(p)` of the forward reference word at `p`.
+/// Precondition: `p ..< p + 4` lies inside `bytes` and is 4-aligned.
+/// An offset below 4 (including 0) is `invalidOffset`, a target past the
+/// message end is `outOfBounds`; the target's own header is checked by the
+/// caller for its kind. Shared by fields and reference-vector elements.
+@inlinable
+func forwardTarget(in bytes: Span<UInt8>, word p: Int) throws(FlatBufferError) -> Int {
+    let u = loadLittleEndian(UInt32.self, from: bytes, at: p)
+    guard u >= 4 else { throw .invalidOffset }
+    // count − p fits in UInt32 (count < 2³¹); compare before narrowing.
+    guard u <= UInt32(truncatingIfNeeded: bytes.count &- p) else { throw .outOfBounds }
+    return p &+ Int(truncatingIfNeeded: u)
+}
+
+/// Validates the layout constants of an inline struct: `size > 0`
+/// (`outOfBounds` otherwise), `alignment` a positive power of two and
+/// `size` a multiple of it (`invalidAlignment` otherwise).
+@inlinable
+func checkStructLayout(size: Int, alignment: Int) throws(FlatBufferError) {
+    guard size > 0 else { throw .outOfBounds }
+    try checkPowerOfTwo(alignment)
+    guard size & (alignment &- 1) == 0 else { throw .invalidAlignment }
 }

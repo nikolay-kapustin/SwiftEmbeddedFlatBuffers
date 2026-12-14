@@ -10,8 +10,8 @@
 #      every value of the JSON input (the sign of -0.0 included) and equal
 #      flatc's decoding of its own binary.
 #   4. Byte identity with flatc is reported, and required where the layout
-#      is known to match: every case except fields_values, where flatc
-#      shares one vtable between two children and drops -0.0.
+#      is known to match: every case except fields_values and collections,
+#      where flatc shares vtables (and drops -0.0) and orders blocks its own way.
 # Output: .build/interop/ (FixtureTool, binaries, JSON).
 set -eu
 
@@ -63,14 +63,20 @@ def same(a, b):
     return a == b
 
 def subset(expected, actual, path):
-    """Every value of the JSON input is in flatc's decoding of the Swift binary."""
-    for key, value in expected.items():
-        assert key in actual, f"{name}: {path}{key} missing"
-        if isinstance(value, dict):
+    """Every value of the JSON input is in flatc's decoding of the Swift
+    binary: objects may gain defaults, lists keep length and order."""
+    if isinstance(expected, dict):
+        assert isinstance(actual, dict), f"{name}: {path} is not an object"
+        for key, value in expected.items():
+            assert key in actual, f"{name}: {path}{key} missing"
             subset(value, actual[key], f"{path}{key}.")
-        else:
-            assert same(value, actual[key]), \
-                f"{name}: {path}{key} = {actual[key]!r}, expected {value!r}"
+    elif isinstance(expected, list):
+        assert isinstance(actual, list) and len(actual) == len(expected), \
+            f"{name}: {path} length {len(actual) if isinstance(actual, list) else '?'} != {len(expected)}"
+        for i, (e, a) in enumerate(zip(expected, actual)):
+            subset(e, a, f"{path}[{i}].")
+    else:
+        assert same(expected, actual), f"{name}: {path} = {actual!r}, expected {expected!r}"
 
 subset(given, from_swift, "")
 # The same document as flatc's own binary. Python == treats -0.0 as 0.0,
@@ -94,4 +100,5 @@ run_case fields_values Fields.fbs fields_values.json - no
 run_case fields_empty Fields.fbs fields_empty.json - yes
 run_case item_v1 Evolution/ItemV1.fbs item_v1.json - yes
 run_case item_v2 Evolution/ItemV2.fbs item_v2.json - yes
+run_case collections Collections.fbs collections.json - no
 echo "interop: ok"

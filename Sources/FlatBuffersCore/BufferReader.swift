@@ -20,7 +20,8 @@ public struct BufferReader: ~Escapable {
     /// Reads a little-endian scalar at `index` after a full range check.
     /// No alignment is required: alignment rules belong to the format
     /// layer (`invalidAlignment` is reported there, not here).
-    @inlinable
+    // @inline(__always): metatype parameter, see "Metatype parameters" in VectorReader.swift.
+    @inlinable @inline(__always)
     public func read<T: FlatBufferScalar>(
         _: T.Type, at index: Int
     ) throws(FlatBufferError) -> T {
@@ -30,7 +31,8 @@ public struct BufferReader: ~Escapable {
 
     /// Reads a scalar at `index` and also requires `index` to be a multiple
     /// of the scalar width, as the format demands for fields and elements.
-    @inlinable
+    // @inline(__always): metatype parameter, see "Metatype parameters" in VectorReader.swift.
+    @inlinable @inline(__always)
     public func readAligned<T: FlatBufferScalar>(
         _: T.Type, at index: Int
     ) throws(FlatBufferError) -> T {

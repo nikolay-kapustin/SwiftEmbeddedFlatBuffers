@@ -392,3 +392,194 @@ func onLargeStack(_ body: @escaping @Sendable () -> Void) {
     thread.start()
     done.wait()
 }
+
+// MARK: - Stage 4: Collections.fbs
+
+/// "COLL", the identifier of `Collections.fbs`.
+let collectionsID = FileIdentifier(0x43, 0x4F, 0x4C, 0x4C)
+
+/// Slots of `Integration/Schema/Collections.fbs`.
+enum CollSlot {
+    static let name = 0, empty = 1, nul = 2, multi = 3, u8s = 4, i16s = 5
+    static let u64s = 6, emptyU64s = 7, f64s = 8, bools = 9, names = 10
+    static let items = 11, mixed = 12, nested = 13, wide = 14, points = 15
+    static let padded = 16, wides = 17, missing = 18, missingVec = 19
+    static let count = 20
+}
+
+/// Struct layouts of Collections.fbs: (size, alignment) and field offsets.
+enum Layout {
+    enum Mixed { static let size = 12, align = 4, a = 0, b = 4, c = 8 }
+    enum Nested { static let size = 20, align = 4, m = 0, tag = 12, arr = 14 }
+    enum Wide { static let size = 16, align = 16, v = 0, k = 8 }
+    enum Padded { static let size = 8, align = 4, u = 0, b = 4 }
+    enum Vec3 { static let size = 12, align = 4, x = 0, y = 4, z = 8 }
+}
+
+enum CollectionsKind {}
+enum CollItemKind {}
+enum Vec3Kind {}
+enum PaddedKind {}
+enum WideKind {}
+
+/// UTF-8 bytes of a Swift string literal (test side only).
+func utf8(_ s: String) -> [UInt8] { Array(s.utf8) }
+
+/// Builds the data of `Interop/fixtures/collections.json`.
+func buildCollections<let N: Int>(_ b: inout FlatBufferBuilder<N>) throws(FlatBufferError) {
+    typealias S = CollSlot
+    let name = try b.createString(utf8("FlatBuffers").span)
+    let empty = try b.createString([UInt8]().span)
+    let nul = try b.createString([0x61, 0x00, 0x62].span)
+    let multi = try b.createString(utf8("Привет, 世界 😀").span)
+    let u8s = try b.createVector([UInt8(0), 1, 127, 128, 255].span)
+    let i16s = try b.createVector([Int16.min, -1, 0, 1, .max].span)
+    let u64s = try b.createVector([UInt64(0), 9_007_199_254_740_993, .max].span)
+    let emptyU64s = try b.createVector([UInt64]().span)
+    let f64s = try b.createVector([-0.0, 1.5, -2.25].span)
+    let bools = try b.createVector([true, false, true].span)
+    let n0 = try b.createString(utf8("alpha").span)
+    let n1 = try b.createString([UInt8]().span)
+    let n2 = try b.createString(utf8("γ").span)
+    let names = try b.createStringVector([n0, n1, n2].span)
+
+    var items: [Offset<CollItemKind>] = []
+    for (id, text) in [(UInt32(1), "one"), (2, nil), (3, "")] as [(UInt32, String?)] {
+        let s = try text.map { t throws(FlatBufferError) in try b.createString(utf8(t).span) }
+        try b.startTable(fieldCount: 2)
+        try b.add(slot: 0, value: id, default: 0)
+        if let s { try b.addOffset(slot: 1, target: s) }
+        items.append(try b.endTable(as: CollItemKind.self))
+    }
+    let itemVector = try b.createTableVector(items.span)
+
+    var point = try StructBuffer<12>()
+    try b.startStructVector(count: 2, size: Layout.Vec3.size, alignment: Layout.Vec3.align)
+    for (x, y, z) in [(Float32(-1.5), Float32(0), Float32(0.25)), (1, 2, 3)] {  // last first
+        point.clear()
+        try point.store(x, at: Layout.Vec3.x)
+        try point.store(y, at: Layout.Vec3.y)
+        try point.store(z, at: Layout.Vec3.z)
+        try b.appendStruct(&point)
+    }
+    let points = try b.endStructVector(as: Vec3Kind.self)
+
+    var padded: [StructBuffer<8>] = []
+    for (u, v) in [(UInt32(1), UInt8(2)), (3, 4), (5, 6)] {
+        var e = try StructBuffer<8>()
+        try e.store(u, at: Layout.Padded.u)
+        try e.store(v, at: Layout.Padded.b)
+        padded.append(e)
+    }
+    let paddedVector = try b.createStructVector(padded.span, alignment: Layout.Padded.align, as: PaddedKind.self)
+
+    var wides: [StructBuffer<16>] = []
+    for (v, k) in [(UInt64(1), Int8(1)), (2, -2)] {
+        var e = try StructBuffer<16>()
+        try e.store(v, at: Layout.Wide.v)
+        try e.store(k, at: Layout.Wide.k)
+        wides.append(e)
+    }
+    let wideVector = try b.createStructVector(wides.span, alignment: Layout.Wide.align, as: WideKind.self)
+
+    var mixed = try StructBuffer<12>()
+    try mixed.store(UInt8.max, at: Layout.Mixed.a)
+    try mixed.store(UInt32.max, at: Layout.Mixed.b)
+    try mixed.store(UInt16.max, at: Layout.Mixed.c)
+    var nested = try StructBuffer<20>()
+    try nested.store(UInt8(1), at: Layout.Nested.m + Layout.Mixed.a)
+    try nested.store(UInt32(2), at: Layout.Nested.m + Layout.Mixed.b)
+    try nested.store(UInt16(3), at: Layout.Nested.m + Layout.Mixed.c)
+    try nested.store(Int8(-1), at: Layout.Nested.tag)
+    for (i, v) in [UInt16(10), 20, 30].enumerated() {
+        try nested.store(v, at: Layout.Nested.arr + 2 * i)
+    }
+    var wide = try StructBuffer<16>()
+    try wide.store(UInt64.max, at: Layout.Wide.v)
+    try wide.store(Int8.min, at: Layout.Wide.k)
+
+    try b.startTable(fieldCount: S.count)
+    try b.addStruct(slot: S.wide, buffer: &wide, alignment: Layout.Wide.align)
+    try b.addOffset(slot: S.name, target: name)
+    try b.addOffset(slot: S.empty, target: empty)
+    try b.addOffset(slot: S.nul, target: nul)
+    try b.addOffset(slot: S.multi, target: multi)
+    try b.addOffset(slot: S.u8s, target: u8s)
+    try b.addOffset(slot: S.i16s, target: i16s)
+    try b.addOffset(slot: S.u64s, target: u64s)
+    try b.addOffset(slot: S.emptyU64s, target: emptyU64s)
+    try b.addOffset(slot: S.f64s, target: f64s)
+    try b.addOffset(slot: S.bools, target: bools)
+    try b.addOffset(slot: S.names, target: names)
+    try b.addOffset(slot: S.items, target: itemVector)
+    try b.addOffset(slot: S.points, target: points)
+    try b.addOffset(slot: S.padded, target: paddedVector)
+    try b.addOffset(slot: S.wides, target: wideVector)
+    try b.addStruct(slot: S.nested, buffer: &nested, alignment: Layout.Nested.align)
+    try b.addStruct(slot: S.mixed, buffer: &mixed, alignment: Layout.Mixed.align)
+    let root = try b.endTable(as: CollectionsKind.self)
+    try b.finish(root: root, identifier: collectionsID)
+}
+
+/// Bytes of a string view, copied.
+func array(_ view: FBStringView) -> [UInt8] { array(view.utf8) }
+
+/// Every value of a Collections message as text, for comparing messages
+/// that differ only in layout. Floats are compared by bit pattern.
+func collectionsSnapshot(_ t: TableReader) throws -> [String] {
+    typealias S = CollSlot
+    var out: [String] = []
+    for slot in [S.name, S.empty, S.nul, S.multi, S.missing] {
+        if let view = try t.string(slot: slot) {
+            out.append("s\(slot)=\(array(view))")
+        } else {
+            out.append("s\(slot)=nil")
+        }
+    }
+    func scalars<T: FlatBufferScalar>(_: T.Type, _ slot: Int, _ map: (T) -> String) throws -> String {
+        guard let v = try t.vector(of: T.self, slot: slot) else { return "v\(slot)=nil" }
+        return "v\(slot)=" + (try (0 ..< v.count).map { try map(v.element(at: $0)) }).joined(separator: ",")
+    }
+    out.append(try scalars(UInt8.self, S.u8s) { "\($0)" })
+    out.append(try scalars(Int16.self, S.i16s) { "\($0)" })
+    out.append(try scalars(UInt64.self, S.u64s) { "\($0)" })
+    out.append(try scalars(UInt64.self, S.emptyU64s) { "\($0)" })
+    out.append(try scalars(Float64.self, S.f64s) { "\($0.bitPattern)" })
+    out.append(try scalars(Bool.self, S.bools) { "\($0)" })
+    out.append(try scalars(Int32.self, S.missingVec) { "\($0)" })
+    if let names = try t.stringVector(slot: S.names) {
+        out.append("names=" + (try (0 ..< names.count).map { "\(array(try names.string(at: $0)))" }).joined(separator: ","))
+    }
+    if let items = try t.tableVector(of: CollItemKind.self, slot: S.items) {
+        for i in 0 ..< items.count {
+            let item = try items.table(at: i)
+            var name = "nil"
+            if let view = try item.string(slot: 1) { name = "\(array(view))" }
+            out.append("item\(i)=\(try item.uint32(slot: 0)),\(name)")
+        }
+    }
+    if let m = try t.structField(slot: S.mixed, size: Layout.Mixed.size, alignment: Layout.Mixed.align) {
+        out.append("mixed=\(try m.scalar(UInt8.self, at: 0)),\(try m.scalar(UInt32.self, at: 4)),\(try m.scalar(UInt16.self, at: 8)),\(array(m.bytes))")
+    }
+    if let n = try t.structField(slot: S.nested, size: Layout.Nested.size, alignment: Layout.Nested.align) {
+        let m = try n.nested(at: Layout.Nested.m, size: Layout.Mixed.size, alignment: Layout.Mixed.align)
+        let arr = try (0 ..< 3).map { try n.scalar(UInt16.self, at: Layout.Nested.arr + 2 * $0) }
+        out.append("nested=\(try m.scalar(UInt8.self, at: 0)),\(try m.scalar(UInt32.self, at: 4)),\(try m.scalar(UInt16.self, at: 8)),\(try n.scalar(Int8.self, at: Layout.Nested.tag)),\(arr),\(array(n.bytes))")
+    }
+    if let w = try t.structField(slot: S.wide, size: Layout.Wide.size, alignment: Layout.Wide.align) {
+        out.append("wide=\(try w.scalar(UInt64.self, at: 0)),\(try w.scalar(Int8.self, at: 8)),\(array(w.bytes))")
+    }
+    if let p = try t.structVector(of: Vec3Kind.self, slot: S.points, size: 12, alignment: 4) {
+        for i in 0 ..< p.count {
+            let e = try p.structElement(at: i)
+            out.append("point\(i)=" + (try [0, 4, 8].map { "\(try e.scalar(Float32.self, at: $0).bitPattern)" }).joined(separator: ","))
+        }
+    }
+    if let p = try t.structVector(of: PaddedKind.self, slot: S.padded, size: 8, alignment: 4) {
+        for i in 0 ..< p.count { out.append("padded\(i)=\(array(try p.structElement(at: i).bytes))") }
+    }
+    if let w = try t.structVector(of: WideKind.self, slot: S.wides, size: 16, alignment: 16) {
+        for i in 0 ..< w.count { out.append("wides\(i)=\(array(try w.structElement(at: i).bytes))") }
+    }
+    return out
+}

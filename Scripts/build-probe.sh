@@ -39,6 +39,8 @@ swiftc $common $extra_swift -target "$triple" -module-name Probe -I "$core/modul
   -c Integration/Probe/Probe.swift -o "$dir/Probe.o"
 
 objects="$dir/Probe.o $core/FlatBuffersCore.o $dir/runtime.o"
+# MCU images also link the stack meter (Integration/MCU/support/stack.c).
+mcu_objects="$objects $dir/stack.o"
 cflags="-Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Wall -Werror"
 
 case "$target" in
@@ -46,7 +48,7 @@ case "$target" in
     # shellcheck disable=SC2086
     clang --target=wasm32-unknown-unknown $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
-    wasm-ld --no-entry --export-memory --export=fb_probe --gc-sections \
+    wasm-ld --no-entry --export-memory --export=fb_probe --export=fb_probe_large_struct --gc-sections \
       -Map="$dir/probe.map" -o "$dir/probe.wasm" $objects
     image=$dir/probe.wasm
     ;;
@@ -55,10 +57,12 @@ case "$target" in
     # shellcheck disable=SC2086
     clang $arm $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
+    clang $arm $cflags -c Integration/MCU/support/stack.c -o "$dir/stack.o"
+    # shellcheck disable=SC2086
     clang $arm -c Integration/MCU/cortex-m0/startup.S -o "$dir/startup.o"
     # shellcheck disable=SC2086
     ld.lld -T Integration/MCU/cortex-m0/link.ld --gc-sections -Map="$dir/probe.map" \
-      -o "$dir/probe.elf" "$dir/startup.o" $objects
+      -o "$dir/probe.elf" "$dir/startup.o" $mcu_objects
     image=$dir/probe.elf
     ;;
   rv32)
@@ -66,10 +70,12 @@ case "$target" in
     # shellcheck disable=SC2086
     clang $rv $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
+    clang $rv $cflags -c Integration/MCU/support/stack.c -o "$dir/stack.o"
+    # shellcheck disable=SC2086
     clang $rv -c Integration/MCU/rv32/startup.S -o "$dir/startup.o"
     # shellcheck disable=SC2086
     ld.lld -T Integration/MCU/rv32/link.ld --gc-sections -Map="$dir/probe.map" \
-      -o "$dir/probe.elf" "$dir/startup.o" $objects
+      -o "$dir/probe.elf" "$dir/startup.o" $mcu_objects
     image=$dir/probe.elf
     ;;
 esac
@@ -95,6 +101,46 @@ if grep -Ew '(_?malloc|_?calloc|_?realloc|_?free|_?posix_memalign|_?aligned_allo
   echo "audit: allocator symbol present in $image"; exit 1
 fi
 echo "audit: $target image has no undefined or allocator symbols"
+
+# Section sizes and the largest symbols, for the code-size budget.
+if ! llvm-nm -S --size-sort "$image" > "$dir/symbol-sizes.txt" 2> "$dir/sizes.err"; then
+  echo "audit: llvm-nm -S failed on $image:"; cat "$dir/sizes.err"; exit 1
+fi
+
+# The stack meter paints RAM from __bss_end up to the stack: no allocated
+# section may lie there (an orphan .got once did, and painting broke it).
+if [ "$target" != wasm ]; then
+  llvm-objdump -h "$image" > "$dir/sections.txt"
+  bss_end=$(awk '$NF == "__bss_end" { print $1 }' "$dir/nm.txt")
+  if ! python3 - "$dir/sections.txt" "$bss_end" "$target" <<'PY'
+import sys
+lines = open(sys.argv[1]).read().splitlines()
+bss_end = int(sys.argv[2], 16)
+ram = (0x20000000, 0x20004000) if sys.argv[3] == "cortex-m0" else (0x80000000, 0x80020000)
+bad = []
+for line in lines:
+    parts = line.split()
+    # Idx Name Size VMA [LMA] Type
+    if len(parts) < 4 or not parts[0].isdigit() or parts[2] == "00000000":
+        continue
+    name, size, vma = parts[1], int(parts[2], 16), int(parts[3], 16)
+    if ram[0] <= vma < ram[1] and vma + size > bss_end:
+        bad.append(f"{name} at 0x{vma:08x}+{size}")
+if bad:
+    print(f"audit: sections above __bss_end=0x{bss_end:08x}: {', '.join(bad)}")
+    sys.exit(1)
+PY
+  then exit 1; fi
+fi
+
+# Both measured entry points must report their stack peak.
+require_stack_report() {
+  for entry in fb_probe fb_probe_large_struct; do
+    if ! grep -q "^stack $entry: [0-9]* bytes" "$dir/run.log"; then
+      echo "$target: no stack report for $entry"; exit 1
+    fi
+  done
+}
 
 # --- Run ----------------------------------------------------------------
 case "$target" in
@@ -123,6 +169,7 @@ PY
     cat "$dir/run.log"
     if [ "$status" -ne 0 ]; then echo "cortex-m0: FAIL (qemu exit $status)"; exit 1; fi
     echo "cortex-m0: PASS (fb_probe(41) == 42, semihosting exit 0)"
+    require_stack_report
     ;;
   rv32)
     # ISA/ABI record of the image (the Swift image ships no llvm-readelf).
@@ -131,10 +178,11 @@ PY
       echo "rv32: .riscv.attributes missing or without an arch string"; exit 1
     fi
     llvm-objdump -d "$image" > "$dir/disasm.txt"
-    timeout 20 qemu-system-riscv32 -M virt -bios none -nographic -monitor none -serial none \
+    timeout 20 qemu-system-riscv32 -M virt -bios none -nographic -monitor none -serial stdio \
       -kernel "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?
     cat "$dir/run.log"
     if [ "$status" -ne 0 ]; then echo "rv32: FAIL (qemu exit $status)"; exit 1; fi
     echo "rv32: PASS (fb_probe(41) == 42, test finisher 0x5555)"
+    require_stack_report
     ;;
 esac

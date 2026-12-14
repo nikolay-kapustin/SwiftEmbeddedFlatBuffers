@@ -29,6 +29,7 @@ mv "$tmp/prefixed/sample.bin" "$bin/sample_prefixed.bin"
 flatc --binary -o "$bin" "$schema/Fields.fbs" "$fx/fields_values.json" "$fx/fields_empty.json"
 flatc --binary -o "$bin" "$schema/Evolution/ItemV1.fbs" "$fx/item_v1.json"
 flatc --binary -o "$bin" "$schema/Evolution/ItemV2.fbs" "$fx/item_v2.json"
+flatc --binary -o "$bin" "$schema/Collections.fbs" "$fx/collections.json"
 
 # Evolution through flatc: each version decodes the other's buffer.
 mkdir -p "$tmp/json/v1" "$tmp/json/v2"

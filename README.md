@@ -9,7 +9,7 @@ targets ARM Cortex-M (`armv6m`), RV32 and `wasm32`.
 - **No traps on input.** Every range, offset and narrowing is checked before use. Failures are typed (`throws(FlatBufferError)`) and carry a stable numeric code.
 - **Interoperable** with the official `flatc` and JS/TS implementations: classic 32-bit offsets, plain and size-prefixed messages, file identifiers.
 
-> **Status: stage 3 of 6.** Implemented so far: the package, wire types, error codes, checked ranges, little-endian scalars, `BufferReader`, root and vtable resolution, `TableReader` with scalar fields, defaults, optionals and child tables, and `FlatBufferBuilder` with tables, scalar and reference fields, plain and size-prefixed framing and file identifiers. Strings, vectors, structs, unions and the verifier follow in stages 4–5. The API is not stable yet.
+> **Status: stage 4 of 6.** Implemented so far: the package, wire types, error codes, checked ranges, little-endian scalars, `BufferReader`, root and vtable resolution, `TableReader` with scalar fields, defaults, optionals and child tables, strings, vectors (scalars, strings, tables, structs) and inline structs, and `FlatBufferBuilder` with tables, strings, vectors, structs, plain and size-prefixed framing and file identifiers. Unions and the verifier follow in stage 5. The API is not stable yet.
 
 ## Usage
 
@@ -85,15 +85,57 @@ tables; the builder costs `4 × N` bytes plus a few counters.
 - Children are finished before their parent: `addOffset(slot:target:)` takes the `Offset` returned by an earlier `endTable`. Only one table is open at a time.
 - `add(slot:value:default:)` skips a value whose bit pattern equals the default. `−0.0` against a default of `0` is therefore written, unlike in `flatc`. `add(slot:value:)` always writes, and `addOptional(slot:value:)` skips only `nil`.
 - Every table gets its own vtable. The reader also accepts vtables shared by `flatc`.
-- Any error of a mutating call (wrong state, slot, offset, or not enough space) puts the builder in a failed state. Nothing is published until `reset()`. `abandon()` does the same on purpose.
+- Any error of a mutating call (wrong state, slot, offset, invalid UTF-8, or not enough space) puts the builder in a failed state. Nothing is published until `reset()`. `abandon()` does the same on purpose.
 - `finishedBytes()` borrows the builder, so the compiler rejects `reset()` and further writes while the bytes are in use. With Swift 6.4.3 a local `let` of the bytes keeps the borrow until the end of its scope: read them in a nested `do { }` block before `reset()`.
+
+### Strings, vectors and structs
+
+```swift
+// struct Point { x:int; y:int; tag:ushort; }   (size 12, alignment 4)
+// table Shape { name:string; path:[Point]; weights:[float]; labels:[string]; origin:Point; }
+enum PointKind {}
+var point = try StructBuffer<12>()                         // all zero, no heap
+
+let name = try builder.createString(nameUTF8)              // Span<UInt8>, validated as UTF-8
+let weights = try builder.createVector(floats.span)        // Offset<VectorRef<Float32>>
+let labels = try builder.createStringVector(names.span)    // [Offset<StringRef>]
+try builder.startStructVector(count: 2, size: 12, alignment: 4)
+for p in pointsReversed {                                  // last element first
+    point.clear()
+    try point.store(p.x, at: 0); try point.store(p.y, at: 4); try point.store(p.tag, at: 8)
+    try builder.appendStruct(&point)                        // exactly 12 bytes
+}
+let path = try builder.endStructVector(as: PointKind.self)
+try point.store(Int32(7), at: 0)
+try builder.startTable(fieldCount: 5)
+try builder.addOffset(slot: 0, target: name)
+try builder.addOffset(slot: 1, target: path)
+try builder.addOffset(slot: 2, target: weights)
+try builder.addOffset(slot: 3, target: labels)
+try builder.addStruct(slot: 4, buffer: &point, alignment: 4)
+```
+
+Strings, vectors and the elements of a struct vector are finished before
+the table that refers to them, like child tables. A struct is built in a
+`StructBuffer<Size>` by its generated binding: `store(_:at:)` checks the
+range, then the natural alignment of the field, and writes little-endian;
+padding stays zero. The builder copies exactly `Size` bytes and never
+changes the buffer; it is passed `inout` only to avoid a hidden copy of
+`Size` bytes on the stack, which Swift 6.4 makes for a `borrowing` buffer.
+
+Reading returns borrowed views; nothing is copied:
+
+- `string(slot:)` returns an `FBStringView`: its `utf8` span excludes the terminating NUL and may contain inner NULs. The accessor checks the bounds and the terminator only; `validatedUTF8()` checks UTF-8 on demand.
+- `vector(of: UInt64.self, slot:)`, `stringVector(slot:)`, `tableVector(of:slot:)` and `structVector(of:slot:size:alignment:)` return a `VectorReader`. The count is checked against the message once; each `element(at:)`, `string(at:)`, `table(at:)` or `structElement(at:)` checks the index and its own target.
+- `structField(slot:size:alignment:)` returns a `StructView` of exactly `size` bytes; `scalar(_:at:)` and `nested(at:size:alignment:)` read its fields.
+- Alignment is checked relative to the start of the message, so a message may start at any address.
 
 ## Requirements
 
 - Swift 6.4 or later. The package uses `Span`, `MutableSpan`, `InlineArray`, value generics and the experimental `Lifetimes` feature.
 - Host: macOS 26 or later, or Linux.
 - Embedded: compile every module with `-enable-experimental-feature Embedded -wmo`. See `Scripts/build-embedded.sh`.
-- Embedded ARM: the platform runtime must provide the RTABI memory helpers (`__aeabi_memcpy`, `__aeabi_memclr4`, …) that the compiler emits. `Integration/MCU/support/runtime.c` has a minimal version.
+- Embedded ARM: the platform runtime must provide the RTABI helpers that the compiler emits: memory (`__aeabi_memcpy`, `__aeabi_memclr4`, …) and, on ARMv6-M, the 64-bit multiply `__aeabi_lmul` used by overflow-checked size arithmetic. compiler-rt and libgcc have them; `Integration/MCU/support/runtime.c` has a minimal version.
 
 ## Building and testing
 
@@ -109,8 +151,9 @@ sh Scripts/podman-test.sh interop    # Swift builder <-> flatc for every fixture
 sh Scripts/podman-test.sh embedded   # armv6m / riscv32 / wasm32 with -no-allocations,
                                      # plus lifetime compile checks
 sh Scripts/podman-test.sh wasm       # smoke probe in Node.js
-sh Scripts/podman-test.sh cortex-m0  # smoke probe in qemu-system-arm -M microbit
-sh Scripts/podman-test.sh rv32       # smoke probe in qemu-system-riscv32 -M virt
+sh Scripts/podman-test.sh cortex-m0  # smoke probe in qemu-system-arm -M microbit,
+                                     # with the peak stack of each probe
+sh Scripts/podman-test.sh rv32       # smoke probe in qemu-system-riscv32 -M virt, same
 ```
 
 Tests run with `--network=none`, with the sources mounted read-only and no

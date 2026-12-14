@@ -9,8 +9,15 @@ extension FlatBufferBuilder {
     /// allowed.
     ///
     /// Throws `invalidState` outside the idle state (an open table included),
-    /// `invalidOffset` for a root that is not a finished object of this
-    /// session and `bufferTooSmall` when the header does not fit.
+    /// `invalidOffset` when `root` is zero, lies beyond the bytes written so
+    /// far or is not a multiple of 4, and `bufferTooSmall` when the header
+    /// does not fit.
+    ///
+    /// Precondition: `root` comes from `endTable` of this builder in the
+    /// current session (since the last `reset()`). Only the range and the
+    /// alignment are checked: an offset from another builder or an earlier
+    /// session with a plausible distance is accepted and yields a frame
+    /// whose root points at the wrong object.
     @inlinable
     @_lifetime(self: copy self)
     public mutating func finish<K>(

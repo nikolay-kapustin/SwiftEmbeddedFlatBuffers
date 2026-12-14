@@ -38,8 +38,7 @@ Reset_Handler:
     str r3, [r0]
     adds r0, #4
     b 3b
-4:  movs r0, #41
-    bl fb_probe
+4:  bl fb_main               /* stack.c: runs and measures the probes */
     cmp r0, #42
     bne fb_platform_fail
     movs r0, #0x18             /* SYS_EXIT */

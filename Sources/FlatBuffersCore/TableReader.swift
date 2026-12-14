@@ -90,7 +90,8 @@ extension TableReader {
     }
 
     /// Scalar field with the schema default returned when the field is absent.
-    @inlinable
+    // @inline(__always): metatype parameter, see "Metatype parameters" in VectorReader.swift.
+    @inlinable @inline(__always)
     public func scalar<T: FlatBufferScalar>(
         _: T.Type, slot: Int, default value: T
     ) throws(FlatBufferError) -> T {
@@ -101,7 +102,8 @@ extension TableReader {
 
     /// Optional scalar field (`= null` in the schema): `nil` when absent,
     /// an explicitly written zero stays a value.
-    @inlinable
+    // @inline(__always): metatype parameter, see "Metatype parameters" in VectorReader.swift.
+    @inlinable @inline(__always)
     public func optionalScalar<T: FlatBufferScalar>(
         _: T.Type, slot: Int
     ) throws(FlatBufferError) -> T? {

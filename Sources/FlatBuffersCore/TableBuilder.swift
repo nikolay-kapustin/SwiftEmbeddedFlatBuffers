@@ -121,7 +121,12 @@ extension FlatBufferBuilder {
     }
 
     /// Adds a reference to an object finished before this table was opened.
-    /// Throws `invalidOffset` when `target` does not lie in that range.
+    /// Throws `invalidOffset` when `target` is zero, not a multiple of 4, or
+    /// lies beyond the bytes written before `startTable`.
+    ///
+    /// Precondition: `target` comes from this builder in the current session.
+    /// Only the range and the alignment are checked, so an offset from
+    /// another builder or an earlier session is not always detected.
     @inlinable
     @_lifetime(self: copy self)
     public mutating func addOffset<K>(
@@ -148,9 +153,17 @@ extension FlatBufferBuilder {
     ///
     /// Throws `objectTooLarge` when the table body (from its `soffset` word
     /// to its last field, padding included) exceeds 65535 bytes.
-    @inlinable
+    // @inline(__always): metatype parameter, see "Metatype parameters" in VectorReader.swift.
+    @inlinable @inline(__always)
     @_lifetime(self: copy self)
     public mutating func endTable<K>(as kind: K.Type) throws(FlatBufferError) -> Offset<K> {
+        Offset(distance: try closeTable())
+    }
+
+    /// `endTable` without the kind: returns the table distance `t`.
+    @inlinable
+    @_lifetime(self: copy self)
+    mutating func closeTable() throws(FlatBufferError) -> Int {
         do throws(FlatBufferError) {
             try require(.table)
             let k = table.usedSlots
@@ -178,7 +191,7 @@ extension FlatBufferBuilder {
             try writer.overwrite(Int32(truncatingIfNeeded: v &- t), atDistance: t)
             table.clear()
             state = .idle
-            return Offset(distance: t)
+            return t
         } catch {
             throw fail(error)
         }

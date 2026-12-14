@@ -135,6 +135,30 @@ struct BuilderContractTests {
     }
 }
 
+@Suite("Builder: memory budget")
+struct BuilderBudgetTests {
+    /// The size of an offset is part of the memory budget (§2.3): callers
+    /// keep `InlineArray<K, Offset<Child>>`. 4 bytes on every target.
+    @Test("Offset<K> is 4 bytes, 4-aligned, for any marker kind")
+    func offsetLayout() {
+        #expect(MemoryLayout<Offset<SampleKind>>.size == 4)
+        #expect(MemoryLayout<Offset<SampleKind>>.stride == 4)
+        #expect(MemoryLayout<Offset<SampleKind>>.alignment == 4)
+        #expect(MemoryLayout<Offset<FieldsKind>>.size == 4)
+        #expect(MemoryLayout<InlineArray<8, Offset<ItemKind>>>.size == 32)
+    }
+
+    @Test("StructBuffer<Size> has size and stride Size: struct vectors slice a span of them by Size")
+    func structBufferLayout() {
+        #expect(MemoryLayout<StructBuffer<1>>.size == 1 && MemoryLayout<StructBuffer<1>>.stride == 1)
+        #expect(MemoryLayout<StructBuffer<3>>.stride == 3)
+        #expect(MemoryLayout<StructBuffer<12>>.stride == 12)
+        #expect(MemoryLayout<StructBuffer<20>>.stride == 20)
+        #expect(MemoryLayout<StructBuffer<512>>.stride == 512)
+        #expect(MemoryLayout<InlineArray<3, StructBuffer<12>>>.size == 36)
+    }
+}
+
 @Suite("Builder: states, failures and reset")
 struct BuilderStateTests {
     /// Each operation that is not allowed in a state, as a session body
@@ -277,7 +301,7 @@ struct BuilderStateTests {
             }
             #expect(b.state == .failed, "\(name)")
             // Nothing is allowed until reset, and nothing is published.
-            #expect(throws: FlatBufferError.invalidState) { try b.finishedBytes() }
+            #expect(throws: FlatBufferError.invalidState) { _ = try b.finishedBytes() }
             #expect(throws: FlatBufferError.invalidState) { try b.startTable(fieldCount: 0) }
             #expect(throws: FlatBufferError.invalidState) { try b.add(slot: 0, value: UInt8(1)) }
             #expect(throws: FlatBufferError.invalidState) { _ = try b.endTable(as: SampleKind.self) }
@@ -313,10 +337,10 @@ struct BuilderStateTests {
     @Test("finishedBytes outside finished does not change the state")
     func finishedBytesReadOnly() {
         let run = build(Slots<2>(), capacity: 64) { b throws(FlatBufferError) in
-            #expect(throws: FlatBufferError.invalidState) { try b.finishedBytes() }
+            #expect(throws: FlatBufferError.invalidState) { _ = try b.finishedBytes() }
             #expect(b.state == .idle)
             try Self.openTable(&b)
-            #expect(throws: FlatBufferError.invalidState) { try b.finishedBytes() }
+            #expect(throws: FlatBufferError.invalidState) { _ = try b.finishedBytes() }
             #expect(b.state == .table)
             _ = try b.endTable(as: SampleKind.self)
             b.reset()
@@ -354,7 +378,7 @@ struct BuilderStateTests {
         }
     }
 
-    @Test("Negative N and oversized storage are refused by init")
+    @Test("init refuses a negative N; empty storage cannot hold a table")
     func initLimits() {
         let negative = build(Slots< -1>(), capacity: 8) { _ throws(FlatBufferError) in }
         #expect(negative.error == .vtableCapacityExceeded)

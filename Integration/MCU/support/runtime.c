@@ -55,6 +55,28 @@ void __aeabi_memset8(void *dst, size_t n, int c) { memset(dst, c, n); }
 void __aeabi_memclr(void *dst, size_t n) { memset(dst, 0, n); }
 void __aeabi_memclr4(void *dst, size_t n) { memset(dst, 0, n); }
 void __aeabi_memclr8(void *dst, size_t n) { memset(dst, 0, n); }
+
+// 64-bit multiply (RTABI §4.2), emitted for overflow-checked 32-bit
+// multiplies: ARMv6-M has only a 32 × 32 → 32 multiply. Built from 16-bit
+// limbs so that no step needs a wider multiply (or calls itself). A product
+// toolchain takes it from compiler-rt or libgcc instead.
+static uint64_t fb_mul32x32(uint32_t x, uint32_t y) {
+    uint32_t xl = x & 0xFFFFu, xh = x >> 16, yl = y & 0xFFFFu, yh = y >> 16;
+    uint32_t ll = xl * yl, lh = xl * yh, hl = xh * yl, hh = xh * yh;
+    uint32_t mid = (ll >> 16) + (lh & 0xFFFFu) + (hl & 0xFFFFu);
+    uint32_t lo = (ll & 0xFFFFu) | (mid << 16);
+    uint32_t hi = hh + (lh >> 16) + (hl >> 16) + (mid >> 16);
+    return ((uint64_t)hi << 32) | lo;
+}
+
+long long __aeabi_lmul(long long a, long long b) {
+    uint64_t x = (uint64_t)a, y = (uint64_t)b;
+    uint32_t xl = (uint32_t)x, xh = (uint32_t)(x >> 32);
+    uint32_t yl = (uint32_t)y, yh = (uint32_t)(y >> 32);
+    uint64_t product = fb_mul32x32(xl, yl);
+    product += (uint64_t)(xl * yh + xh * yl) << 32;
+    return (long long)product;
+}
 #endif
 
 // Stack protector: a fixed canary is enough for a test image; a product

@@ -9,6 +9,26 @@ enum BuilderState: UInt8, BitwiseCopyable {
     case finished = 2
     /// A mutating operation failed or `abandon()` was called: only `reset()`.
     case failed = 3
+    /// A struct vector is being filled: append elements, then end it.
+    case vector = 4
+}
+
+/// Progress of the one struct vector being filled (§4.3).
+@usableFromInline
+struct VectorProgress: BitwiseCopyable {
+    /// Declared number of elements.
+    @usableFromInline var count: Int
+    /// Elements still to append.
+    @usableFromInline var remaining: Int
+    /// Element size (stride) in bytes.
+    @usableFromInline var elementSize: Int
+
+    @inlinable
+    init() {
+        count = 0
+        remaining = 0
+        elementSize = 0
+    }
 }
 
 /// Builds one FlatBuffers message from the end of caller-owned storage.
@@ -18,9 +38,9 @@ enum BuilderState: UInt8, BitwiseCopyable {
 /// message. The builder costs the caller's storage plus `4 × N` bytes of
 /// slot memory and a few counters; it never allocates.
 ///
-/// Objects are built bottom-up: children (and, from stage 4, strings and
-/// vectors) are finished before the table that refers to them, and only
-/// one table is open at a time.
+/// Objects are built bottom-up: strings, vectors and child tables are
+/// finished before the table that refers to them, and only one table (or
+/// one struct vector) is open at a time.
 ///
 /// Every operation validates its arguments, arithmetic and space before it
 /// writes. Any error thrown by a mutating operation moves the builder to the
@@ -28,6 +48,7 @@ enum BuilderState: UInt8, BitwiseCopyable {
 public struct FlatBufferBuilder<let N: Int>: ~Copyable, ~Escapable {
     @usableFromInline var writer: BackwardWriter
     @usableFromInline var table: TableBuilder<N>
+    @usableFromInline var vector: VectorProgress
     @usableFromInline var state: BuilderState
 
     /// Takes exclusive access to already initialised storage, for example
@@ -44,6 +65,7 @@ public struct FlatBufferBuilder<let N: Int>: ~Copyable, ~Escapable {
         guard N >= 0 else { throw .vtableCapacityExceeded }
         writer = try BackwardWriter(storage)
         table = TableBuilder()
+        vector = VectorProgress()
         state = .idle
     }
 
@@ -55,6 +77,7 @@ public struct FlatBufferBuilder<let N: Int>: ~Copyable, ~Escapable {
     public mutating func reset() {
         writer.reset()
         table.clear()
+        vector = VectorProgress()
         state = .idle
     }
 

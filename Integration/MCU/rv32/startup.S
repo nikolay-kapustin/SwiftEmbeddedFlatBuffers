@@ -13,8 +13,7 @@ _start:
     sw zero, 0(t0)
     addi t0, t0, 4
     j 1b
-2:  li a0, 41
-    call fb_probe
+2:  call fb_main             /* stack.c: runs and measures the probes */
     li t0, 42
     bne a0, t0, fb_platform_fail
     li t1, 0x100000
