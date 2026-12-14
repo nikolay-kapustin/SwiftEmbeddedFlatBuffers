@@ -1,0 +1,57 @@
+# SwiftPM and Xcode build products / per-user settings
+.build/
+.swiftpm/xcode/
+.swiftpm/configuration/
+Packages/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+*.dSYM/
+*.profraw
+*.profdata
+
+# JS/TS dependencies, generated bindings and local caches
+node_modules/
+/Interop/generated/
+/Interop/dist/
+*.tsbuildinfo
+.npm/
+.cache/
+
+# Generated images, firmware and reports go here.
+# Keep curated binary fixtures under Interop/fixtures/ visible to Git.
+/artifacts/
+/out/
+/coverage/
+/test-results/
+*.o
+*.elf
+*.map
+*.wasm
+*.hex
+*.bin
+!/Interop/fixtures/**/*.bin
+
+# Private scratch files, Podman overrides, credentials and local settings
+/.local/
+/.podman/
+/tmp/
+*.log
+.env
+.env.*
+!.env.example
+.npmrc
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Editor and OS metadata
+.DS_Store
+._*
+.idea/
+.vscode/
+*.swp
+*~
+Docs/
