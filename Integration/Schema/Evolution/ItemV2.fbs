@@ -1,0 +1,11 @@
+// Schema evolution, new side: ItemV1 plus fields appended at the end.
+namespace Evolution;
+table Item {
+  a:ushort;             // slot 0, as in V1
+  b:uint;               // slot 1, as in V1
+  c:int = 7;            // slot 2, new, non-zero default
+  d:ushort = null;      // slot 3, new, optional
+  e:Item;               // slot 4, new, child table
+}
+root_type Item;
+file_identifier "ITEM";

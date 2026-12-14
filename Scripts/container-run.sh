@@ -5,10 +5,14 @@
 # local settings or secrets) and runs the requested profile.
 set -eu
 
-profile=${1:?usage: container-run.sh host|embedded|wasm|cortex-m0|rv32|all}
+profile=${1:?usage: container-run.sh tools|fixtures|host|embedded|wasm|cortex-m0|rv32|all}
+case "$profile" in
+  tools|fixtures|host|embedded|wasm|cortex-m0|rv32|all) ;;
+  *) echo "unknown profile: $profile" >&2; exit 2 ;;
+esac
 
 cd /src
-tar -cf - Package.swift Sources Tests Integration Scripts Containers/toolchain.lock \
+tar -cf - Package.swift Sources Tests Integration Interop Scripts Containers/toolchain.lock \
   | tar -C /work -xf -
 cd /work
 
@@ -17,6 +21,7 @@ mkdir -p "$out"
 
 run_host() {
   swift --version
+  sh Scripts/generate-fixtures.sh check
   swift build --build-tests
   swift test
   swift test -c release -Xswiftc -enable-testing
@@ -48,6 +53,7 @@ case "$profile" in
   embedded) run_embedded ;;
   wasm|cortex-m0|rv32) run_probe "$profile" ;;
   tools) run_tools ;;
+  fixtures) sh Scripts/generate-fixtures.sh write "$out" ;;
   all)
     run_tools
     run_host

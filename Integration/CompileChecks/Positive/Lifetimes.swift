@@ -62,3 +62,69 @@ public func identifierMatches(_ bytes: Span<UInt8>) -> Bool {
         return false
     }
 }
+
+// MARK: - Stage 2: root, tables, fields
+
+/// A root table may be returned from a function that borrows the input:
+/// its lifetime is copied from `bytes`, as a generated `root(from:)` does.
+@_lifetime(copy bytes)
+public func sampleRoot(_ bytes: Span<UInt8>) throws(FlatBufferError) -> TableReader {
+    try BufferReader(bytes).root(
+        framing: .plain, identifier: FileIdentifier(0x54, 0x45, 0x53, 0x54))
+}
+
+/// A child table derived from a root keeps the same dependency on `bytes`.
+@_lifetime(copy bytes)
+public func firstChild(_ bytes: Span<UInt8>, slot: Int) throws(FlatBufferError) -> TableReader? {
+    let root = try BufferReader(bytes).root(framing: .sizePrefixed, identifier: nil)
+    return try root.table(slot: slot)
+}
+
+/// Chain root → child → grandchild → scalar; the scalar outlives the readers.
+public func chainValue(_ bytes: Span<UInt8>) -> UInt16 {
+    do throws(FlatBufferError) {
+        let root = try BufferReader(bytes).root()
+        guard let child = try root.table(slot: 13) else { return 0 }
+        let grandchild = try child.requiredTable(slot: 13)
+        return try grandchild.uint16(slot: 4, default: 7)
+    } catch {
+        return UInt16(error.rawValue)
+    }
+}
+
+/// Every scalar accessor and its optional variant, through a wrapper type
+/// shaped like a generated binding (`~Escapable`, holds a `TableReader`).
+public struct FieldsView: ~Escapable {
+    public let table: TableReader
+
+    @_lifetime(copy table)
+    public init(_ table: TableReader) { self.table = table }
+
+    public func checksum() throws(FlatBufferError) -> UInt32 {
+        var sum: UInt32 = 0
+        if try table.bool(slot: 0) { sum &+= 1 }
+        sum &+= UInt32(truncatingIfNeeded: try table.int8(slot: 1, default: -1))
+        sum &+= UInt32(try table.uint8(slot: 2))
+        sum &+= UInt32(truncatingIfNeeded: try table.int16(slot: 3))
+        sum &+= UInt32(try table.uint16(slot: 4))
+        sum &+= UInt32(bitPattern: try table.int32(slot: 5, default: 7))
+        sum &+= try table.uint32(slot: 6)
+        sum &+= UInt32(truncatingIfNeeded: try table.int64(slot: 7))
+        sum &+= UInt32(truncatingIfNeeded: try table.uint64(slot: 8))
+        sum &+= try table.float32(slot: 9).bitPattern
+        sum &+= UInt32(truncatingIfNeeded: try table.float64(slot: 10).bitPattern)
+        if try table.optionalBool(slot: 0) != nil { sum &+= 1 }
+        if try table.optionalInt8(slot: 1) != nil { sum &+= 1 }
+        if try table.optionalUInt8(slot: 2) != nil { sum &+= 1 }
+        if try table.optionalInt16(slot: 3) != nil { sum &+= 1 }
+        if try table.optionalUInt16(slot: 4) != nil { sum &+= 1 }
+        if try table.optionalInt32(slot: 5) != nil { sum &+= 1 }
+        if try table.optionalUInt32(slot: 6) != nil { sum &+= 1 }
+        if try table.optionalInt64(slot: 7) != nil { sum &+= 1 }
+        if try table.optionalUInt64(slot: 8) != nil { sum &+= 1 }
+        if try table.optionalFloat32(slot: 9) != nil { sum &+= 1 }
+        if try table.optionalFloat64(slot: 10) != nil { sum &+= 1 }
+        if try table.has(slot: 11) { sum &+= 1 }
+        return sum
+    }
+}

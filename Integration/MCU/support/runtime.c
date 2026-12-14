@@ -39,6 +39,24 @@ int memcmp(const void *a, const void *b, size_t count) {
     return 0;
 }
 
+#if defined(__ARM_EABI__)
+// ARM run-time ABI helpers (RTABI §4.3.4) that the compiler emits for
+// zeroing and copying local aggregates. Note the argument order of
+// __aeabi_memset: (dest, n, c). The aligned variants are plain aliases.
+void __aeabi_memcpy(void *dst, const void *src, size_t n) { memcpy(dst, src, n); }
+void __aeabi_memcpy4(void *dst, const void *src, size_t n) { memcpy(dst, src, n); }
+void __aeabi_memcpy8(void *dst, const void *src, size_t n) { memcpy(dst, src, n); }
+void __aeabi_memmove(void *dst, const void *src, size_t n) { memmove(dst, src, n); }
+void __aeabi_memmove4(void *dst, const void *src, size_t n) { memmove(dst, src, n); }
+void __aeabi_memmove8(void *dst, const void *src, size_t n) { memmove(dst, src, n); }
+void __aeabi_memset(void *dst, size_t n, int c) { memset(dst, c, n); }
+void __aeabi_memset4(void *dst, size_t n, int c) { memset(dst, c, n); }
+void __aeabi_memset8(void *dst, size_t n, int c) { memset(dst, c, n); }
+void __aeabi_memclr(void *dst, size_t n) { memset(dst, 0, n); }
+void __aeabi_memclr4(void *dst, size_t n) { memset(dst, 0, n); }
+void __aeabi_memclr8(void *dst, size_t n) { memset(dst, 0, n); }
+#endif
+
 // Stack protector: a fixed canary is enough for a test image; a product
 // image should seed it from a hardware source before the first Swift call.
 uintptr_t __stack_chk_guard = (uintptr_t)0x595e9fbdUL;

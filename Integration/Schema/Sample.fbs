@@ -1,0 +1,4 @@
+// Minimal reference schema of the §4.5 example.
+table Sample { value:ushort; }
+root_type Sample;
+file_identifier "TEST";

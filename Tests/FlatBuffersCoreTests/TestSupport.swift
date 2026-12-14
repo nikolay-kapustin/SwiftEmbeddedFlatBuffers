@@ -119,3 +119,111 @@ var sampleOps: [WriterOp] { [
     .bytes([0x54, 0x45, 0x53, 0x54]),          // ID, used = 20
     .push(UInt32(20 + 4 - 8)),                // root: u + 4 − d
 ] }
+
+// MARK: - Stage 2: message images and table access
+
+/// "TEST", the identifier of `Sample.fbs`.
+let testID = FileIdentifier(0x54, 0x45, 0x53, 0x54)
+/// "FLDS", the identifier of `Fields.fbs`.
+let fieldsID = FileIdentifier(0x46, 0x4C, 0x44, 0x53)
+/// "ITEM", the identifier of both evolution schemas.
+let itemID = FileIdentifier(0x49, 0x54, 0x45, 0x4D)
+
+/// Slots of `Integration/Schema/Fields.fbs`.
+enum FieldsSlot {
+    static let b = 0, i8 = 1, u8 = 2, i16 = 3, u16 = 4, i32 = 5, u32 = 6
+    static let i64 = 7, u64 = 8, f32 = 9, f64 = 10, seven = 11, maybe = 12
+    static let child = 13, other = 14
+}
+
+/// Mutable byte image with little-endian stores, for hand-made messages.
+struct Image {
+    var bytes: [UInt8]
+    init(count: Int) { bytes = [UInt8](repeating: 0, count: count) }
+    init(_ bytes: [UInt8]) { self.bytes = bytes }
+
+    mutating func put<T: FixedWidthInteger>(_ value: T, at p: Int) {
+        for i in 0 ..< MemoryLayout<T>.size {
+            bytes[p + i] = UInt8(truncatingIfNeeded: value >> (8 * i))
+        }
+    }
+
+    func u32(at p: Int) -> UInt32 {
+        (0 ..< 4).reduce(0) { $0 | UInt32(bytes[p + $1]) << (8 * UInt32($1)) }
+    }
+
+    func i32(at p: Int) -> Int32 { Int32(bitPattern: u32(at: p)) }
+}
+
+/// Hand-made message without identifier: `[root][vtable @4][pad][table]`.
+/// The table starts on an 8-byte boundary, so field offset `f` aligned to
+/// a width keeps `T + f` aligned. `fields` are raw bytes at offsets from T.
+struct HandTable {
+    var image: Image
+    let vtable = 4
+    let table: Int
+
+    init(slots: [UInt16], objectBytes: Int, fields: [(Int, [UInt8])] = []) {
+        let vLen = 4 + 2 * slots.count
+        var t = vtable + vLen
+        while t % 8 != 0 { t += 1 }
+        table = t
+        image = Image(count: t + objectBytes)
+        image.put(UInt32(t), at: 0)
+        image.put(UInt16(vLen), at: vtable)
+        image.put(UInt16(objectBytes), at: vtable + 2)
+        for (k, slot) in slots.enumerated() { image.put(slot, at: vtable + 4 + 2 * k) }
+        image.put(Int32(t - vtable), at: t)
+        for (offset, raw) in fields {
+            for (i, byte) in raw.enumerated() { image.bytes[t + offset + i] = byte }
+        }
+    }
+
+    var bytes: [UInt8] { image.bytes }
+}
+
+/// Resolves the root of `bytes` and runs `body` on it, returning the first
+/// error as a value. The table never leaves the scope of the bytes.
+func withRoot<R>(
+    _ bytes: [UInt8], framing: Framing = .plain, identifier: FileIdentifier? = nil,
+    _ body: (TableReader) throws -> R
+) -> Result<R, FlatBufferError> {
+    let span = bytes.span
+    do {
+        let root = try BufferReader(span).root(framing: framing, identifier: identifier)
+        return .success(try body(root))
+    } catch let error as FlatBufferError {
+        return .failure(error)
+    } catch {
+        // A failed #require inside `body`: already recorded by Testing.
+        return .failure(.invalidState)
+    }
+}
+
+/// The error of `result`, or nil on success.
+func failure<R>(_ result: Result<R, FlatBufferError>) -> FlatBufferError? {
+    if case .failure(let error) = result { return error }
+    return nil
+}
+
+/// Reads every slot of `table` at every width (and children up to `depth`)
+/// to prove that no input traps. Returns the number of values read.
+func walkAll(_ table: TableReader, depth: Int) -> Int {
+    var count = 0
+    for slot in 0 ..< max(table.slotCount, 1) + 1 {
+        if (try? table.has(slot: slot)) == true { count += 1 }
+        if (try? table.uint8(slot: slot)) != nil { count += 1 }
+        if (try? table.uint16(slot: slot)) != nil { count += 1 }
+        if (try? table.uint32(slot: slot)) != nil { count += 1 }
+        if (try? table.uint64(slot: slot)) != nil { count += 1 }
+        if (try? table.optionalFloat64(slot: slot)) != nil { count += 1 }
+        if depth > 0 {
+            do throws(FlatBufferError) {
+                if let child = try table.table(slot: slot) {
+                    count += walkAll(child, depth: depth - 1)
+                }
+            } catch {}
+        }
+    }
+    return count
+}

@@ -75,9 +75,18 @@ case "$target" in
 esac
 
 # --- Audit of the final image -------------------------------------------
-llvm-nm "$image" > "$dir/nm.txt" 2>&1 || true
+# Any tool failure stops the audit: an unreadable symbol table is not "clean".
+if ! llvm-nm "$image" > "$dir/nm.txt" 2> "$dir/nm.err"; then
+  echo "audit: llvm-nm failed on $image:"; cat "$dir/nm.err"; exit 1
+fi
+# A missing entry point means the table is not the one we expect to audit.
+if ! grep -qw fb_probe "$dir/nm.txt"; then
+  echo "audit: fb_probe not found in the symbol table of $image"; exit 1
+fi
 if [ "$target" != wasm ]; then
-  undefined=$(llvm-nm -u "$image")
+  if ! undefined=$(llvm-nm -u "$image"); then
+    echo "audit: llvm-nm -u failed on $image"; exit 1
+  fi
   if [ -n "$undefined" ]; then
     echo "audit: undefined symbols in $image:"; echo "$undefined"; exit 1
   fi
@@ -116,7 +125,11 @@ PY
     echo "cortex-m0: PASS (fb_probe(41) == 42, semihosting exit 0)"
     ;;
   rv32)
-    llvm-readelf -A "$image" > "$dir/attributes.txt" 2>&1 || true
+    # ISA/ABI record of the image (the Swift image ships no llvm-readelf).
+    llvm-objdump -s -j .riscv.attributes "$image" > "$dir/attributes.txt"
+    if ! grep -q "rv32" "$dir/attributes.txt"; then
+      echo "rv32: .riscv.attributes missing or without an arch string"; exit 1
+    fi
     llvm-objdump -d "$image" > "$dir/disasm.txt"
     timeout 20 qemu-system-riscv32 -M virt -bios none -nographic -monitor none -serial none \
       -kernel "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?

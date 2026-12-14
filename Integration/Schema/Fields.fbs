@@ -1,0 +1,24 @@
+// Stage 2 fixture schema: every scalar width, a non-zero default, an
+// optional scalar and a child table. Slot = declaration order.
+namespace Fixtures;
+
+table Fields {
+  b:bool;               // slot 0
+  i8:byte;              // slot 1
+  u8:ubyte;             // slot 2
+  i16:short;            // slot 3
+  u16:ushort;           // slot 4
+  i32:int;              // slot 5
+  u32:uint;             // slot 6
+  i64:long;             // slot 7
+  u64:ulong;            // slot 8
+  f32:float;            // slot 9
+  f64:double;           // slot 10
+  seven:int = 7;        // slot 11
+  maybe:ushort = null;  // slot 12
+  child:Fields;         // slot 13
+  other:Fields;         // slot 14, same shape as child: flatc shares one vtable
+}
+
+root_type Fields;
+file_identifier "FLDS";

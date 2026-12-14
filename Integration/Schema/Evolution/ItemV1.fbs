@@ -1,0 +1,5 @@
+// Schema evolution, old side: fields a and b only.
+namespace Evolution;
+table Item { a:ushort; b:uint; }
+root_type Item;
+file_identifier "ITEM";
