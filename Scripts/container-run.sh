@@ -5,9 +5,9 @@
 # local settings or secrets) and runs the requested profile.
 set -eu
 
-profile=${1:?usage: container-run.sh tools|fixtures|host|embedded|wasm|cortex-m0|rv32|all}
+profile=${1:?usage: container-run.sh tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|all}
 case "$profile" in
-  tools|fixtures|host|embedded|wasm|cortex-m0|rv32|all) ;;
+  tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|all) ;;
   *) echo "unknown profile: $profile" >&2; exit 2 ;;
 esac
 
@@ -25,6 +25,12 @@ run_host() {
   swift build --build-tests
   swift test
   swift test -c release -Xswiftc -enable-testing
+}
+
+run_interop() {
+  sh Scripts/test-interop.sh
+  mkdir -p "$out/interop"
+  cp -R .build/interop/swift .build/interop/json "$out/interop/"
 }
 
 run_embedded() {
@@ -50,6 +56,7 @@ run_tools() {
 
 case "$profile" in
   host) run_host ;;
+  interop) run_interop ;;
   embedded) run_embedded ;;
   wasm|cortex-m0|rv32) run_probe "$profile" ;;
   tools) run_tools ;;
@@ -57,6 +64,7 @@ case "$profile" in
   all)
     run_tools
     run_host
+    run_interop
     run_embedded
     run_probe wasm
     run_probe cortex-m0

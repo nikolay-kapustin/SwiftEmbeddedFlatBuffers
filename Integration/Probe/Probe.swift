@@ -1,4 +1,4 @@
-// Smoke probe shared by Wasm, Cortex-M0 and RV32 images (stages 1–2).
+// Smoke probe shared by Wasm, Cortex-M0 and RV32 images (stages 1–3).
 // A separate module that imports the embedded core and calls its public API.
 // The startup code passes 41 and expects 42; any other value is a failure.
 
@@ -36,6 +36,7 @@ public func fbProbe(_ input: UInt32) -> UInt32 {
         let id = FileIdentifier(0x54, 0x45, 0x53, 0x54)
         guard id != FileIdentifier(0x54, 0x45, 0x53, 0x55) else { return 0xFFFF_FF05 }
         guard try sampleValue() == 42 else { return 0xFFFF_FF06 }
+        guard try builtSample() == 42 else { return 0xFFFF_FF07 }
         return value &+ 1
     } catch {
         return 0x8000_0000 | UInt32(error.rawValue)
@@ -81,6 +82,75 @@ private func sampleValue() throws(FlatBufferError) -> UInt16 {
         return 0
     } catch {
         guard error == .outOfBounds else { return 0 }
+    }
+    return value
+}
+
+private enum SampleKind {}
+
+/// Builds the §4.5 sample with `FlatBufferBuilder` in storage whose capacity
+/// starts at the odd physical index 1, compares it byte for byte with the
+/// hand-made reference, checks that the free left part and the guard byte
+/// are untouched, reads the value back, and checks that one byte less of
+/// capacity fails with `bufferTooSmall` and publishes nothing.
+private func builtSample() throws(FlatBufferError) -> UInt16 {
+    var reference = InlineArray<32, UInt8>(repeating: 0)
+    put(&reference, 0, 0x0000_0010)
+    put(&reference, 4, 0x5453_4554)
+    put(&reference, 8, 0x0006_0000)
+    put(&reference, 12, 0x0006_0008)
+    put(&reference, 16, 0x0000_0006)
+    put(&reference, 20, 0x002A_0000)
+    let id = FileIdentifier(0x54, 0x45, 0x53, 0x54)
+
+    var storage = InlineArray<42, UInt8>(repeating: 0xEE)
+    var value: UInt16 = 0
+    do {
+        // Capacity 40 at physical 1 ..< 41; index 41 is a guard byte.
+        // Swift 6.4.3 offers no public consuming sub-range of a MutableSpan:
+        // `extracting` is deprecated in favour of `_mutatingExtracting`.
+        var whole = storage.mutableSpan
+        var builder = try FlatBufferBuilder<1>(whole._mutatingExtracting(1 ..< 41))
+        try builder.startTable(fieldCount: 1)
+        try builder.add(slot: 0, value: UInt16(42), default: 0)
+        let root = try builder.endTable(as: SampleKind.self)
+        try builder.finish(root: root, identifier: id)
+        let bytes = try builder.finishedBytes()
+        guard bytes.count == 24 else { return 0 }
+        var i = 0
+        while i < 24 {
+            guard bytes[i] == reference[i] else { return 0 }
+            i &+= 1
+        }
+        let table = try BufferReader(bytes).root(identifier: id)
+        value = try table.uint16(slot: 0)
+    }
+    // Message at physical 17 ..< 41: everything outside is untouched.
+    var j = 0
+    while j < 17 {
+        guard storage[j] == 0xEE else { return 0 }
+        j &+= 1
+    }
+    guard storage[41] == 0xEE else { return 0 }
+
+    do {
+        var whole = storage.mutableSpan
+        var builder = try FlatBufferBuilder<1>(whole._mutatingExtracting(1 ..< 24))
+        do throws(FlatBufferError) {
+            try builder.startTable(fieldCount: 1)
+            try builder.add(slot: 0, value: UInt16(42), default: 0)
+            let root = try builder.endTable(as: SampleKind.self)
+            try builder.finish(root: root, identifier: id)
+            return 0
+        } catch {
+            guard error == .bufferTooSmall else { return 0 }
+        }
+        do throws(FlatBufferError) {
+            _ = try builder.finishedBytes()
+            return 0
+        } catch {
+            guard error == .invalidState else { return 0 }
+        }
     }
     return value
 }

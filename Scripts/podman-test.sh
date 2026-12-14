@@ -5,6 +5,7 @@
 #   sh Scripts/podman-test.sh image      # build the image from Containers/
 #   sh Scripts/podman-test.sh fixtures   # regenerate flatc fixtures into artifacts/fixtures/
 #   sh Scripts/podman-test.sh host       # Linux debug/release `swift test`
+#   sh Scripts/podman-test.sh interop    # FixtureTool <-> flatc for every fixture
 #   sh Scripts/podman-test.sh embedded   # 3 triples, -no-allocations, lifetime checks
 #   sh Scripts/podman-test.sh wasm       # probe in Node.js
 #   sh Scripts/podman-test.sh cortex-m0  # probe in qemu-system-arm -M microbit
@@ -15,10 +16,10 @@
 # only to artifacts/<profile>/. The per-run volume is removed on any exit.
 set -eu
 
-profile=${1:?usage: podman-test.sh image|tools|fixtures|host|embedded|wasm|cortex-m0|rv32|all}
+profile=${1:?usage: podman-test.sh image|tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|all}
 # Whitelist before any file operation: the name becomes a path below.
 case "$profile" in
-  image|tools|fixtures|host|embedded|wasm|cortex-m0|rv32|all) ;;
+  image|tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|all) ;;
   *) echo "unknown profile: $profile" >&2; exit 2 ;;
 esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)

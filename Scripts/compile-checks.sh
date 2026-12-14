@@ -17,7 +17,7 @@ swiftc $flags -module-name FlatBuffersCore -emit-module \
   -emit-module-path "$out/modules/FlatBuffersCore.swiftmodule" \
   Sources/FlatBuffersCore/*.swift
 # shellcheck disable=SC2086
-swiftc $flags -module-name PositiveClient -I "$out/modules" -emit-sil -o /dev/null \
+swiftc $flags -wmo -module-name PositiveClient -I "$out/modules" -emit-sil -o /dev/null \
   Integration/CompileChecks/Positive/*.swift
 echo "compile-checks: positive ok"
 

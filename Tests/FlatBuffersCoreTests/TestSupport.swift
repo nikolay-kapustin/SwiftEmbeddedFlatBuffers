@@ -1,6 +1,7 @@
 // Host-only helpers. Test code may use Array and existentials; none of it
 // is linked into firmware.
 
+import Foundation
 @testable import FlatBuffersCore
 
 /// Copies a borrowed span into an array for comparison.
@@ -226,4 +227,168 @@ func walkAll(_ table: TableReader, depth: Int) -> Int {
         }
     }
     return count
+}
+
+// MARK: - Stage 3: builder sessions
+
+/// Carries the slot capacity `N` of a builder session into `build`.
+struct Slots<let N: Int> {}
+
+/// Result of a builder session over guarded storage.
+struct BuildRun {
+    /// Finished frame, copied; nil unless `finish` succeeded.
+    var bytes: [UInt8]?
+    /// First error thrown by the session body (or by the initializer).
+    var error: FlatBufferError?
+    var state: BuilderState
+    /// Writer `used` after the session.
+    var used: Int
+    /// Whole storage including guard bytes, copied after the session.
+    var storage: [UInt8]
+}
+
+/// Runs `body` on a builder whose capacity is surrounded by `guardBytes`
+/// sentinel bytes on both sides of a storage pre-filled with `fill`.
+func build<let N: Int>(
+    _: Slots<N>, capacity: Int, fill: UInt8 = 0xEE, guardBytes: Int = 8,
+    _ body: (inout FlatBufferBuilder<N>) throws(FlatBufferError) -> Void
+) -> BuildRun {
+    var storage = [UInt8](repeating: fill, count: capacity + 2 * guardBytes)
+    var run = BuildRun(bytes: nil, error: nil, state: .failed, used: 0, storage: [])
+    do {
+        var whole = storage.mutableSpan
+        let inner = whole._mutatingExtracting(guardBytes ..< guardBytes + capacity)
+        do throws(FlatBufferError) {
+            var builder = try FlatBufferBuilder<N>(inner)
+            do throws(FlatBufferError) {
+                try body(&builder)
+            } catch {
+                run.error = error
+            }
+            run.state = builder.state
+            run.used = builder.writer.used
+            do throws(FlatBufferError) {
+                run.bytes = array(try builder.finishedBytes())
+            } catch {}
+        } catch {
+            run.error = error
+        }
+    }
+    run.storage = storage
+    return run
+}
+
+/// Marker kinds of the fixture tables.
+enum SampleKind {}
+enum FieldsKind {}
+enum ItemKind {}
+
+/// `{"value":42}` of Sample.fbs, the §4.5 message.
+func buildSample<let N: Int>(
+    _ b: inout FlatBufferBuilder<N>, framing: Framing = .plain,
+    identifier: FileIdentifier? = testID, value: UInt16 = 42
+) throws(FlatBufferError) {
+    try b.startTable(fieldCount: 1)
+    try b.add(slot: 0, value: value, default: 0)
+    let root = try b.endTable(as: SampleKind.self)
+    try b.finish(root: root, framing: framing, identifier: identifier)
+}
+
+/// `{"i32":42}` of Fields.fbs: the child and other tables of fields_values.
+func buildFieldsChild<let N: Int>(
+    _ b: inout FlatBufferBuilder<N>
+) throws(FlatBufferError) -> Offset<FieldsKind> {
+    try b.startTable(fieldCount: 15)
+    try b.add(slot: FieldsSlot.i32, value: Int32(42), default: 0)
+    return try b.endTable(as: FieldsKind.self)
+}
+
+/// The data of `Interop/fixtures/fields_values.json`, widest fields first.
+func buildFieldsValues<let N: Int>(
+    _ b: inout FlatBufferBuilder<N>, framing: Framing = .plain
+) throws(FlatBufferError) {
+    typealias S = FieldsSlot
+    let child = try buildFieldsChild(&b)
+    let other = try buildFieldsChild(&b)
+    try b.startTable(fieldCount: 15)
+    try b.add(slot: S.i64, value: Int64.min, default: 0)
+    try b.add(slot: S.u64, value: UInt64.max, default: 0)
+    try b.add(slot: S.f64, value: -0.0 as Float64, default: 0)
+    try b.addOffset(slot: S.child, target: child)
+    try b.addOffset(slot: S.other, target: other)
+    try b.add(slot: S.i32, value: Int32.min, default: 0)
+    try b.add(slot: S.u32, value: UInt32.max, default: 0)
+    try b.add(slot: S.f32, value: 24.5 as Float32, default: 0)
+    try b.add(slot: S.seven, value: Int32(7), default: 7)
+    try b.add(slot: S.i16, value: Int16.min, default: 0)
+    try b.add(slot: S.u16, value: UInt16(42), default: 0)
+    try b.addOptional(slot: S.maybe, value: UInt16(0))
+    try b.add(slot: S.b, value: true, default: false)
+    try b.add(slot: S.i8, value: Int8.min, default: 0)
+    try b.add(slot: S.u8, value: UInt8.max, default: 0)
+    let root = try b.endTable(as: FieldsKind.self)
+    try b.finish(root: root, framing: framing, identifier: fieldsID)
+}
+
+/// `{"a":1,"b":2}` with ItemV1.fbs.
+func buildItemV1<let N: Int>(_ b: inout FlatBufferBuilder<N>) throws(FlatBufferError) {
+    try b.startTable(fieldCount: 2)
+    try b.add(slot: 1, value: UInt32(2), default: 0)
+    try b.add(slot: 0, value: UInt16(1), default: 0)
+    let root = try b.endTable(as: ItemKind.self)
+    try b.finish(root: root, identifier: itemID)
+}
+
+/// `{"a":3,"b":4,"c":-5,"d":0,"e":{"a":6}}` with ItemV2.fbs, in flatc's
+/// order (widest first, equal widths by descending ID): byte-identical.
+func buildItemV2<let N: Int>(_ b: inout FlatBufferBuilder<N>) throws(FlatBufferError) {
+    try b.startTable(fieldCount: 5)
+    try b.add(slot: 0, value: UInt16(6), default: 0)
+    let e = try b.endTable(as: ItemKind.self)
+    try b.startTable(fieldCount: 5)
+    try b.addOffset(slot: 4, target: e)
+    try b.add(slot: 2, value: Int32(-5), default: 7)
+    try b.add(slot: 1, value: UInt32(4), default: 0)
+    try b.addOptional(slot: 3, value: UInt16(0))
+    try b.add(slot: 0, value: UInt16(3), default: 0)
+    let root = try b.endTable(as: ItemKind.self)
+    try b.finish(root: root, identifier: itemID)
+}
+
+/// Every scalar value and presence flag of a Fields table and its two
+/// children, for comparing messages that differ only in layout.
+func fieldsSnapshot(_ t: TableReader) throws -> [String] {
+    typealias S = FieldsSlot
+    var out: [String] = []
+    for slot in 0 ... S.other { out.append("has\(slot)=\(try t.has(slot: slot))") }
+    out.append("b=\(try t.bool(slot: S.b))")
+    out.append("i8=\(try t.int8(slot: S.i8)) u8=\(try t.uint8(slot: S.u8))")
+    out.append("i16=\(try t.int16(slot: S.i16)) u16=\(try t.uint16(slot: S.u16))")
+    out.append("i32=\(try t.int32(slot: S.i32)) u32=\(try t.uint32(slot: S.u32))")
+    out.append("i64=\(try t.int64(slot: S.i64)) u64=\(try t.uint64(slot: S.u64))")
+    out.append("f32=\(try t.float32(slot: S.f32).bitPattern)")
+    out.append("f64=\(try t.float64(slot: S.f64).bitPattern)")
+    out.append("seven=\(try t.int32(slot: S.seven, default: 7))")
+    out.append("maybe=\(String(describing: try t.optionalUInt16(slot: S.maybe)))")
+    for slot in [S.child, S.other] {
+        if let child = try t.table(slot: slot) {
+            out.append("child\(slot)=[\(try fieldsSnapshot(child).joined(separator: ","))]")
+        } else {
+            out.append("child\(slot)=nil")
+        }
+    }
+    return out
+}
+
+/// Runs `body` on a thread with a 16 MiB stack: host tests with a large
+/// `N` keep `4 × N` bytes of slots on the stack, beyond the default.
+func onLargeStack(_ body: @escaping @Sendable () -> Void) {
+    let done = DispatchSemaphore(value: 0)
+    let thread = Thread {
+        body()
+        done.signal()
+    }
+    thread.stackSize = 16 << 20
+    thread.start()
+    done.wait()
 }
