@@ -30,6 +30,11 @@ flatc --binary -o "$bin" "$schema/Fields.fbs" "$fx/fields_values.json" "$fx/fiel
 flatc --binary -o "$bin" "$schema/Evolution/ItemV1.fbs" "$fx/item_v1.json"
 flatc --binary -o "$bin" "$schema/Evolution/ItemV2.fbs" "$fx/item_v2.json"
 flatc --binary -o "$bin" "$schema/Collections.fbs" "$fx/collections.json"
+flatc --binary -o "$bin" "$schema/Telemetry.fbs" "$fx/telemetry.json" "$fx/telemetry_minimal.json"
+flatc --binary -o "$bin" "$schema/Evolution/EnvelopeV1.fbs" "$fx/envelope_v1.json"
+flatc --binary -o "$bin" "$schema/Evolution/EnvelopeV2.fbs" "$fx/envelope_v2.json"
+flatc --binary -o "$bin" "$schema/UnionVector.fbs" \
+  "$fx/union_vector_empty.json" "$fx/union_vector_mixed.json" "$fx/union_vector_absent.json"
 
 # Evolution through flatc: each version decodes the other's buffer.
 mkdir -p "$tmp/json/v1" "$tmp/json/v2"
@@ -45,6 +50,26 @@ new_reads_old = json.load(open(f"{base}/v2/item_v1.json"))
 assert old_reads_new == {"a": 3, "b": 4}, old_reads_new
 assert new_reads_old == {"a": 1, "b": 2, "c": 7, "d": None}, new_reads_old
 print("fixtures: flatc evolution V1<->V2 ok")
+PY
+
+# Enum and union evolution: the new schema reads the old buffer. flatc cannot
+# print a new buffer with the old schema at all (an unknown enum value or
+# union tag has no name in JSON); the Swift tests check that direction.
+mkdir -p "$tmp/json/e1" "$tmp/json/e2"
+flatc --json --strict-json --defaults-json -o "$tmp/json/e2" \
+  "$schema/Evolution/EnvelopeV2.fbs" -- "$bin/envelope_v1.bin"
+if flatc --json --strict-json -o "$tmp/json/e1" \
+     "$schema/Evolution/EnvelopeV1.fbs" -- "$bin/envelope_v2.bin" >"$tmp/json/e1.log" 2>&1; then
+  echo "fixtures: flatc printed envelope_v2 with V1, expected a refusal" >&2; exit 1
+fi
+grep -q "unknown enum value" "$tmp/json/e1.log"
+python3 -I - "$tmp/json" <<'PY'
+import json, sys
+new_reads_old = json.load(open(f"{sys.argv[1]}/e2/envelope_v1.json"))
+assert new_reads_old == {"level": "High", "message_type": "Ping", "message": {"seq": 1},
+    "messages_type": ["Ping", "Ping"], "messages": [{"seq": 2}, {"seq": 3}],
+    "priority": 5}, new_reads_old
+print("fixtures: flatc envelope V2 reads V1 ok, V1 refuses to print V2 (unknown enum value)")
 PY
 
 python3 -I Scripts/fixtures-to-swift.py "$bin" > "$swift_out/Fixtures.generated.swift"

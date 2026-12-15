@@ -12,7 +12,7 @@ if (imports.length !== 0) {
   console.error('FAIL: unexpected imports');
   process.exit(1);
 }
-for (const required of ['memory:memory', 'function:fb_probe', 'function:fb_probe_large_struct']) {
+for (const required of ['memory:memory', 'function:fb_probe', 'function:fb_probe_large_struct', 'function:fb_probe_telemetry']) {
   if (!exports.includes(required)) {
     console.error(`FAIL: missing export ${required}`);
     process.exit(1);
@@ -29,6 +29,12 @@ const large = instance.exports.fb_probe_large_struct(41) >>> 0;
 console.log(`fb_probe_large_struct(41) = ${large}`);
 if (large !== 42) {
   console.error(`FAIL: expected 42, got 0x${large.toString(16)}`);
+  process.exit(1);
+}
+const telemetry = instance.exports.fb_probe_telemetry(41) >>> 0;
+console.log(`fb_probe_telemetry(41) = ${telemetry}`);
+if (telemetry !== 42) {
+  console.error(`FAIL: expected 42, got 0x${telemetry.toString(16)}`);
   process.exit(1);
 }
 console.log('PASS');

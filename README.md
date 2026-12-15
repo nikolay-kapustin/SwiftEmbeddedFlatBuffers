@@ -9,7 +9,7 @@ targets ARM Cortex-M (`armv6m`), RV32 and `wasm32`.
 - **No traps on input.** Every range, offset and narrowing is checked before use. Failures are typed (`throws(FlatBufferError)`) and carry a stable numeric code.
 - **Interoperable** with the official `flatc` and JS/TS implementations: classic 32-bit offsets, plain and size-prefixed messages, file identifiers.
 
-> **Status: stage 4 of 6.** Implemented so far: the package, wire types, error codes, checked ranges, little-endian scalars, `BufferReader`, root and vtable resolution, `TableReader` with scalar fields, defaults, optionals and child tables, strings, vectors (scalars, strings, tables, structs) and inline structs, and `FlatBufferBuilder` with tables, strings, vectors, structs, plain and size-prefixed framing and file identifiers. Unions and the verifier follow in stage 5. The API is not stable yet.
+> **Status: stage 5 of 6.** Implemented so far: the package, wire types, error codes, checked ranges, little-endian scalars, `BufferReader`, root and vtable resolution, `TableReader` with scalar fields, defaults, optionals and child tables, strings, vectors (scalars, strings, tables, structs), inline structs, unions and union vectors of tables, the full iterative verifier, and `FlatBufferBuilder` with tables, strings, vectors, structs, unions, plain and size-prefixed framing and file identifiers. The JS exchange and the release matrix follow in stage 6. The API is not stable yet.
 
 ## Usage
 
@@ -55,8 +55,8 @@ table's vtable. Each field is checked when it is read:
 - `table(slot:)` returns a child table, or `nil` when the field is absent. `requiredTable(slot:)` throws `missingRequiredField` instead.
 - A corrupted field always throws.
 
-The root check does not validate the whole message. A full graph check
-(`verifyRoot`) arrives in stage 5.
+The root check does not validate the whole message: each accessor checks
+only what it reads. Before trusting a whole message, verify it (below).
 
 The scalars are `Bool`, `Int8`…`UInt64`, `Float32` and `Float64`, all
 conforming to `FlatBufferScalar`. They convert to and from the wire through
@@ -130,6 +130,66 @@ Reading returns borrowed views; nothing is copied:
 - `structField(slot:size:alignment:)` returns a `StructView` of exactly `size` bytes; `scalar(_:at:)` and `nested(at:size:alignment:)` read its fields.
 - Alignment is checked relative to the start of the message, so a message may start at any address.
 
+### Unions
+
+A union is a tag slot and a value slot. In this version its members are
+tables. Reading returns `nil` for NONE and the raw tag otherwise; the
+binding switches on the tag before interpreting the target, so a tag of a
+newer schema is never read as a known table:
+
+```swift
+if let event = try frame.union(typeSlot: 22, valueSlot: 23) {
+    switch event.tag {
+    case 1: let reading = try event.table()   // Reading
+    case 2: let alarm = try event.table()     // Alarm
+    default: break                            // unknown: kept raw
+    }
+}
+```
+
+A tag without a value, a value without a tag or a zero value word is
+`invalidUnion`. Union vectors (`unionVector(typeSlot:valueSlot:)`) need
+both vectors with the same count; NONE elements are a zero word with tag 0.
+
+Writing takes one choice value, so NONE never carries a reference. Table
+kinds of union members declare `TableKind`; strings and vectors cannot be
+passed:
+
+```swift
+enum ReadingKind: TableKind {}
+let choice = try UnionOffset<EventUnion>(tag: 1, target: reading)
+try builder.addUnion(typeSlot: 22, valueSlot: 23, value: choice)   // nil = NONE
+let list = try builder.createUnionVector(choices.span)               // no NONE elements
+try builder.addUnionVector(typeSlot: 3, valueSlot: 4, vector: list)
+```
+
+Each of these calls checks the slots, the targets and the space for both
+parts before its first write, so `bufferTooSmall` never leaves half a union.
+Before `endTable`, `hasField(_:)` tells a binding whether a `required` slot
+has been written.
+
+### Verifying a whole message
+
+`FlatBufferVerifier<Schema, D>` walks every reachable table, every vector
+element and every union with an explicit stack of `D` frames (20 bytes
+each, no recursion). It checks every known field, required fields and the
+full UTF-8 of every string. The schema is two `switch` functions
+(`VerificationSchema`), emitted by the generator:
+
+```swift
+let summary = try FlatBufferVerifier<TelemetrySchema, 8>.verifyRoot(
+    bytes, rootType: TelemetrySchema.frame, identifier: telemetryIdentifier,
+    limits: VerificationLimits(maxDepth: 8, maxObjects: 256, maxBytes: 4096))
+```
+
+The budgets count every visit, repeated references included, so a small
+message that references the same child many times cannot make the check
+long: past a budget it throws `verificationLimit`. A string is paid for
+before its bytes are walked. Fields, enum values and
+union tags of newer schemas are not checked; unknown tags are counted in
+the summary. `Integration/Schema/TelemetryBindings.swift` shows bindings in
+the shape the generator is expected to emit.
+
 ## Requirements
 
 - Swift 6.4 or later. The package uses `Span`, `MutableSpan`, `InlineArray`, value generics and the experimental `Lifetimes` feature.
@@ -144,7 +204,7 @@ POSIX shell and a running Podman. From a clean clone:
 
 ```sh
 sh Scripts/podman-test.sh image      # build localhost/flatbuffers-embedded:dev
-sh Scripts/podman-test.sh all        # everything below
+sh Scripts/podman-test.sh all        # everything below, except union-ts
 sh Scripts/podman-test.sh fixtures   # regenerate flatc fixtures into artifacts/fixtures/
 sh Scripts/podman-test.sh host       # swift test, debug and release (Linux)
 sh Scripts/podman-test.sh interop    # Swift builder <-> flatc for every fixture
@@ -154,6 +214,8 @@ sh Scripts/podman-test.sh wasm       # smoke probe in Node.js
 sh Scripts/podman-test.sh cortex-m0  # smoke probe in qemu-system-arm -M microbit,
                                      # with the peak stack of each probe
 sh Scripts/podman-test.sh rv32       # smoke probe in qemu-system-riscv32 -M virt, same
+sh Scripts/podman-test.sh union-ts   # union vectors with TypeScript and flatc
+                                     # (separate; joins `all` in stage 6)
 ```
 
 Tests run with `--network=none`, with the sources mounted read-only and no
@@ -174,9 +236,10 @@ iteration.
 |---|---|
 | `Sources/FlatBuffersCore/` | The runtime. Swift only, with no dependencies, I/O or global mutable state. |
 | `Tests/FlatBuffersCoreTests/` | Host tests (Swift Testing). |
-| `Integration/Schema/`, `Interop/fixtures/` | Reference schemas, JSON inputs and the `flatc` binaries built from them. `Scripts/generate-fixtures.sh` regenerates them in Podman, and the `host` profile checks that they are reproducible. |
+| `Integration/Schema/`, `Interop/fixtures/` | Reference schemas, JSON inputs and the `flatc` binaries built from them. `Scripts/generate-fixtures.sh` regenerates them in Podman, and the `host` profile checks that they are reproducible. `TelemetryBindings.swift` is the hand-written, generator-shaped binding of `Telemetry.fbs` (module `TelemetryBindings`). |
 | `Integration/CompileChecks/` | Positive and negative compile checks for lifetimes, exclusivity and typed offsets. |
 | `Integration/Host/` | `FixtureTool`: host utility that builds and checks the fixtures through the public API, for the exchange with `flatc` (`Scripts/test-interop.sh`). |
+| `Integration/UnionVectorTS/` | Union vector exchange between the core, `flatc` and TypeScript (generated accessors and npm `flatbuffers`). |
 | `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU and Node.js. |
 | `Containers/` | Build image recipe and the toolchain lock. |
 | `Scripts/` | Podman runner, embedded build, compile checks and probes. |

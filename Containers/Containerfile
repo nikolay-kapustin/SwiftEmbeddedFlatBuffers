@@ -48,6 +48,16 @@ RUN . /opt/toolchain/toolchain.lock; \
     rm -rf /tmp/flatbuffers; \
     flatc --version
 
+# JS packages pinned by js/package-lock.json (sha512 integrity enforced by
+# `npm ci`, install scripts disabled): the official `flatbuffers` runtime of
+# the same release as flatc, and TypeScript for generated accessors.
+# Scripts link /opt/js/node_modules into their work directory.
+COPY js/package.json js/package-lock.json /opt/js/
+RUN cd /opt/js; \
+    npm ci --ignore-scripts --no-audit --no-fund; \
+    node -e "console.log('flatbuffers', require('/opt/js/node_modules/flatbuffers/package.json').version)"; \
+    /opt/js/node_modules/.bin/tsc --version
+
 # Swift SDK for WebAssembly (checksum enforced by `swift sdk install`).
 RUN . /opt/toolchain/toolchain.lock; \
     swift sdk install "$SWIFT_WASM_SDK_URL" --checksum "$SWIFT_WASM_SDK_SHA256"; \

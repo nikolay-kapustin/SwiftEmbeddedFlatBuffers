@@ -23,7 +23,7 @@ RV32_MABI=${RV32_MABI:-ilp32}
 
 dir=.build/probe/$target
 rm -rf "$dir"
-mkdir -p "$dir"
+mkdir -p "$dir/modules"
 
 extra_swift=""
 if [ "$target" = rv32 ]; then
@@ -34,11 +34,16 @@ TRIPLES=$triple sh Scripts/build-embedded.sh
 
 core=.build/embedded/$triple
 common="-swift-version 6 -parse-as-library -enable-experimental-feature Embedded -enable-experimental-feature Lifetimes -wmo -Osize -no-allocations -Xfrontend -function-sections"
+# The Telemetry bindings as their own module, like generated code.
 # shellcheck disable=SC2086
-swiftc $common $extra_swift -target "$triple" -module-name Probe -I "$core/modules" \
-  -c Integration/Probe/Probe.swift -o "$dir/Probe.o"
+swiftc $common $extra_swift -target "$triple" -module-name TelemetryBindings -I "$core/modules" \
+  -emit-module -emit-module-path "$dir/modules/TelemetryBindings.swiftmodule" \
+  -c Integration/Schema/TelemetryBindings.swift -o "$dir/TelemetryBindings.o"
+# shellcheck disable=SC2086
+swiftc $common $extra_swift -target "$triple" -module-name Probe -I "$core/modules" -I "$dir/modules" \
+  -c Integration/Probe/Probe.swift Integration/Probe/TelemetryProbe.swift -o "$dir/Probe.o"
 
-objects="$dir/Probe.o $core/FlatBuffersCore.o $dir/runtime.o"
+objects="$dir/Probe.o $dir/TelemetryBindings.o $core/FlatBuffersCore.o $dir/runtime.o"
 # MCU images also link the stack meter (Integration/MCU/support/stack.c).
 mcu_objects="$objects $dir/stack.o"
 cflags="-Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Wall -Werror"
@@ -48,7 +53,7 @@ case "$target" in
     # shellcheck disable=SC2086
     clang --target=wasm32-unknown-unknown $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
-    wasm-ld --no-entry --export-memory --export=fb_probe --export=fb_probe_large_struct --gc-sections \
+    wasm-ld --no-entry --export-memory --export=fb_probe --export=fb_probe_large_struct --export=fb_probe_telemetry --gc-sections \
       -Map="$dir/probe.map" -o "$dir/probe.wasm" $objects
     image=$dir/probe.wasm
     ;;
@@ -135,7 +140,7 @@ fi
 
 # Both measured entry points must report their stack peak.
 require_stack_report() {
-  for entry in fb_probe fb_probe_large_struct; do
+  for entry in fb_probe fb_probe_large_struct fb_probe_telemetry; do
     if ! grep -q "^stack $entry: [0-9]* bytes" "$dir/run.log"; then
       echo "$target: no stack report for $entry"; exit 1
     fi

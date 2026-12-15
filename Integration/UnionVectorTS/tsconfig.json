@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "strict": true,
+    "outDir": "out",
+    "rootDir": ".",
+    "skipLibCheck": false
+  },
+  "include": ["exchange.ts", "node-shim.d.ts", "ts/**/*.ts"]
+}

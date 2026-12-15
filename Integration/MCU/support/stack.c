@@ -10,6 +10,7 @@
 
 extern uint32_t fb_probe(uint32_t);
 extern uint32_t fb_probe_large_struct(uint32_t);
+extern uint32_t fb_probe_telemetry(uint32_t);
 extern char __bss_end[];
 
 #define FB_PATTERN 0xA5A5A5A5u
@@ -87,5 +88,7 @@ __attribute__((noinline)) static uint32_t measure(
 uint32_t fb_main(void) {
     uint32_t result = measure(fb_probe, 41, "fb_probe");
     if (result != 42u) return result;
-    return measure(fb_probe_large_struct, 41, "fb_probe_large_struct");
+    result = measure(fb_probe_large_struct, 41, "fb_probe_large_struct");
+    if (result != 42u) return result;
+    return measure(fb_probe_telemetry, 41, "fb_probe_telemetry");
 }

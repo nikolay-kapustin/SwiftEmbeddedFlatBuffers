@@ -18,9 +18,20 @@ let package = Package(
             name: "FlatBuffersCore",
             swiftSettings: lifetimes
         ),
+        // Hand-written bindings for Integration/Schema/Telemetry.fbs in the
+        // shape the generator will emit; a separate module, so they can use
+        // the public core API only.
+        .target(
+            name: "TelemetryBindings",
+            dependencies: ["FlatBuffersCore"],
+            path: "Integration/Schema",
+            exclude: ["Evolution", "Telemetry.fbs", "UnionVector.fbs", "Fields.fbs", "Collections.fbs", "Sample.fbs"],
+            sources: ["TelemetryBindings.swift"],
+            swiftSettings: lifetimes
+        ),
         .testTarget(
             name: "FlatBuffersCoreTests",
-            dependencies: ["FlatBuffersCore"],
+            dependencies: ["FlatBuffersCore", "TelemetryBindings"],
             swiftSettings: lifetimes
         ),
     ],

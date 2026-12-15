@@ -1,0 +1,4 @@
+{ "id": 2,
+  "shapes_type": ["Point", "Label", "Point", "Label"],
+  "shapes": [ { "x": 1, "y": -2 }, { "text": "alpha" }, { "x": 2147483647, "y": -2147483648 }, { "text": "" } ],
+  "single_type": "Label", "single": { "text": "one" } }

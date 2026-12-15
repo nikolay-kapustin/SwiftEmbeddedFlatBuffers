@@ -1,0 +1,22 @@
+{
+  "b": true, "i8": -128, "u8": 255, "i16": -32768, "u16": 65535,
+  "i32": -2147483648, "u32": 4294967295,
+  "i64": -9223372036854775808, "u64": 18446744073709551615,
+  "f32": -0.0, "f64": 1.5,
+  "mode": "Fault", "limit": 0, "battery": 0,
+  "stamp": { "seconds": 9007199254740993, "nanos": 999999999 },
+  "position": { "x": 1.0, "y": -2.5, "z": 0.125 },
+  "name": "probe-α",
+  "tags": ["", "a\u0000b", "日本"],
+  "samples": [-32768, 0, 32767],
+  "path": [ { "x": 0.0, "y": 0.0, "z": 0.0 }, { "x": -1.0, "y": 1.0, "z": 3.5 } ],
+  "readings": [
+    { "sensor": 1, "value": 20.5, "label": "t" },
+    { "sensor": 2, "value": -0.0 },
+    { "sensor": 3, "value": 1e300, "label": "" }
+  ],
+  "device": { "name": "gw", "serial": 42, "parent": { "name": "root", "serial": 1 } },
+  "event_type": "Alarm",
+  "event": { "code": 503, "message": "overheat" },
+  "calibration": { "offset": 0.5 }
+}

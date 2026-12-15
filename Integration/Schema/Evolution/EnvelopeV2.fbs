@@ -1,0 +1,15 @@
+// Evolution of enums and unions, new side: a new enum value, a new union
+// member and a new field appended at the end.
+namespace EvolutionEnvelope;
+enum Level : ubyte { Low = 0, High = 1, Critical = 2 }
+table Ping { seq:uint; }
+table Pong { seq:uint; note:string; }
+union Message { Ping, Pong }
+table Envelope {
+  level:Level;            // slot 0
+  message:Message;        // slots 1, 2
+  messages:[Message];     // slots 3, 4
+  priority:ushort = 5;    // slot 5, new
+}
+root_type Envelope;
+file_identifier "ENVL";

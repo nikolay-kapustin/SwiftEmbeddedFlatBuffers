@@ -10,8 +10,9 @@
 #      every value of the JSON input (the sign of -0.0 included) and equal
 #      flatc's decoding of its own binary.
 #   4. Byte identity with flatc is reported, and required where the layout
-#      is known to match: every case except fields_values and collections,
-#      where flatc shares vtables (and drops -0.0) and orders blocks its own way.
+#      is known to match (cases marked yes below). Elsewhere flatc shares
+#      vtables, drops -0.0, orders blocks its own way or pads union vectors
+#      differently.
 # Output: .build/interop/ (FixtureTool, binaries, JSON).
 set -eu
 
@@ -27,9 +28,15 @@ flags="-swift-version 6 -enable-experimental-feature Lifetimes -O"
 swiftc $flags -parse-as-library -wmo -module-name FlatBuffersCore \
   -emit-module -emit-module-path "$out/modules/FlatBuffersCore.swiftmodule" \
   -c Sources/FlatBuffersCore/*.swift -o "$out/FlatBuffersCore.o"
+# The Telemetry bindings as their own module, like generated code.
 # shellcheck disable=SC2086
-swiftc $flags -parse-as-library -module-name FixtureTool -I "$out/modules" \
-  Integration/Host/FixtureTool.swift "$out/FlatBuffersCore.o" -o "$out/FixtureTool"
+swiftc $flags -parse-as-library -wmo -module-name TelemetryBindings -I "$out/modules" \
+  -emit-module -emit-module-path "$out/modules/TelemetryBindings.swiftmodule" \
+  -c Integration/Schema/TelemetryBindings.swift -o "$out/TelemetryBindings.o"
+# shellcheck disable=SC2086
+swiftc $flags -module-name FixtureTool -I "$out/modules" \
+  Integration/Host/FixtureTool.swift Integration/Host/Stage5Cases.swift \
+  "$out/FlatBuffersCore.o" "$out/TelemetryBindings.o" -o "$out/FixtureTool"
 tool=$out/FixtureTool
 
 schema=Integration/Schema
@@ -101,4 +108,11 @@ run_case fields_empty Fields.fbs fields_empty.json - yes
 run_case item_v1 Evolution/ItemV1.fbs item_v1.json - yes
 run_case item_v2 Evolution/ItemV2.fbs item_v2.json - yes
 run_case collections Collections.fbs collections.json - no
+run_case telemetry Telemetry.fbs telemetry.json - no
+run_case telemetry_minimal Telemetry.fbs telemetry_minimal.json - no
+run_case envelope_v1 Evolution/EnvelopeV1.fbs envelope_v1.json - no
+run_case envelope_v2 Evolution/EnvelopeV2.fbs envelope_v2.json - no
+run_case union_vector_empty UnionVector.fbs union_vector_empty.json - no
+run_case union_vector_mixed UnionVector.fbs union_vector_mixed.json - no
+run_case union_vector_absent UnionVector.fbs union_vector_absent.json - yes
 echo "interop: ok"

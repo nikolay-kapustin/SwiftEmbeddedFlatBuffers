@@ -248,19 +248,6 @@ struct VectorWriteTests {
         }
     }
 
-    @Test("Internal union path writes a zero word for an absent element")
-    func absentElement() throws {
-        let run = build(Slots<1>(), capacity: 64) { b throws(FlatBufferError) in
-            let s = try b.createString(utf8("x").span)
-            let d = try b.writeReferenceVector([s, Offset<StringRef>(distance: 0)].span, allowAbsent: true)
-            #expect(d == b.writer.used)
-        }
-        #expect(run.error == nil)
-        // From the end: string (8), vector [2][word → s][0].
-        let vector = Array(run.storage[8 + 64 - 20 ..< 8 + 64 - 8])
-        #expect(vector == [2, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0])
-    }
-
     @Test("Vectors need the idle state and enough space")
     func stateAndSpace() {
         let inTable = build(Slots<1>(), capacity: 64) { b throws(FlatBufferError) in

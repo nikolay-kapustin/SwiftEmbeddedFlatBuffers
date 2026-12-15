@@ -1,0 +1,2 @@
+{ "level": "High", "message_type": "Ping", "message": { "seq": 1 },
+  "messages_type": ["Ping", "Ping"], "messages": [ { "seq": 2 }, { "seq": 3 } ] }

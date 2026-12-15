@@ -1,0 +1,4 @@
+{ "level": "Critical", "message_type": "Pong", "message": { "seq": 10, "note": "new" },
+  "messages_type": ["Ping", "Pong", "Ping"],
+  "messages": [ { "seq": 11 }, { "seq": 12, "note": "x" }, { "seq": 13 } ],
+  "priority": 9 }

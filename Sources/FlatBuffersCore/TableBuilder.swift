@@ -135,14 +135,8 @@ extension FlatBufferBuilder {
         do throws(FlatBufferError) {
             try checkSlot(slot)
             try checkDuplicate(slot)
-            let d = target.position
-            // Every reference target (table, string, vector) is 4-aligned;
-            // it must already exist when the table was opened.
-            guard d > 0, d <= table.startUsed, d & 3 == 0 else { throw .invalidOffset }
-            try writer.prep(alignment: 4, extra: 0, blockBytes: 4)
-            let u = writer.used
-            try writer.push(UInt32(truncatingIfNeeded: u &+ 4 &- d))
-            record(slot)
+            try checkTarget(target.position)
+            try writeReference(slot: slot, distance: target.position)
         } catch {
             throw fail(error)
         }
@@ -197,6 +191,20 @@ extension FlatBufferBuilder {
         }
     }
 
+    /// Whether `slot` of the open table has been written: an explicitly
+    /// written zero counts, a suppressed default does not. Throws
+    /// `invalidState` when no table is open and `invalidSlot` outside the
+    /// declared field count; never changes the builder's state.
+    ///
+    /// Lets a binding check `required` fields before `endTable`. On `false`
+    /// it calls `abandon()` and throws `missingRequiredField`; on an error
+    /// it calls `abandon()` and rethrows that error.
+    @inlinable
+    public func hasField(_ slot: Int) throws(FlatBufferError) -> Bool {
+        try checkSlot(slot)
+        return table.slots[slot] != 0
+    }
+
     // MARK: - Internals
 
     /// The table is open and `slot` is one of its declared slots.
@@ -210,6 +218,24 @@ extension FlatBufferBuilder {
     @inlinable
     func checkDuplicate(_ slot: Int) throws(FlatBufferError) {
         guard table.slots[slot] == 0 else { throw .duplicateSlot }
+    }
+
+    /// A reference target of the open table: every target (table, string,
+    /// vector) is 4-aligned and must exist before the table was opened.
+    @inlinable
+    func checkTarget(_ d: Int) throws(FlatBufferError) {
+        guard d > 0, d <= table.startUsed, d & 3 == 0 else { throw .invalidOffset }
+    }
+
+    /// Writes the reference word to an already checked target and records
+    /// `slot` (checked and free).
+    @inlinable
+    @_lifetime(self: copy self)
+    mutating func writeReference(slot: Int, distance d: Int) throws(FlatBufferError) {
+        try writer.prep(alignment: 4, extra: 0, blockBytes: 4)
+        let u = writer.used
+        try writer.push(UInt32(truncatingIfNeeded: u &+ 4 &- d))
+        record(slot)
     }
 
     /// Writes an aligned scalar and records its slot.

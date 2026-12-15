@@ -1,0 +1,18 @@
+// Union vector (decision Q15-2): a vector of unions of two table kinds and
+// a single union. flatc 25.9.23 cannot express NONE inside a union vector in
+// JSON, so the fixtures have none; readers still accept a zero word for it.
+namespace UV;
+
+table Point { x:int; y:int; }
+table Label { text:string; }
+
+union Shape { Point, Label }
+
+table Scene {
+  shapes:[Shape];   // slots 0 (shapes_type: [ubyte]) and 1 (shapes: [offset])
+  single:Shape;     // slots 2 (single_type: ubyte) and 3 (single: offset)
+  id:uint;          // slot 4
+}
+
+root_type Scene;
+file_identifier "UVEC";

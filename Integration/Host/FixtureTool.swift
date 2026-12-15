@@ -47,6 +47,8 @@ struct Case: Sendable {
     let identifier: FileIdentifier
     let encode: @Sendable (inout FlatBufferBuilder<32>) throws(FlatBufferError) -> Void
     let check: @Sendable (TableReader) throws -> Void
+    /// Full verification with the case's schema (stage 5 cases).
+    var verify: (@Sendable (Span<UInt8>) throws(FlatBufferError) -> VerificationSummary)? = nil
 }
 
 // MARK: - Sample.fbs
@@ -359,7 +361,7 @@ func checkCollections(_ t: TableReader) throws {
     try expect(w == [[1, 1], [2, -2]], "wides")
 }
 
-let cases: [Case] = [
+let baseCases: [Case] = [
     Case(name: "sample", framing: .plain, identifier: testID,
          encode: { b throws(FlatBufferError) in try encodeSample(&b, framing: .plain) },
          check: checkSample),
@@ -377,6 +379,8 @@ let cases: [Case] = [
     Case(name: "collections", framing: .plain, identifier: collectionsID,
          encode: encodeCollections, check: checkCollections),
 ]
+
+let cases = baseCases + stage5Cases
 
 // MARK: - Commands
 
@@ -405,7 +409,16 @@ func check(_ c: Case, from path: String) throws {
     } catch let error as FlatBufferError {
         throw Mismatch(description: "read failed: \(error)")
     }
-    print("check \(c.name): ok (\(input.count) bytes, \(path))")
+    var verified = ""
+    if let verify = c.verify {
+        do throws(FlatBufferError) {
+            let s = try verify(span)
+            verified = ", verified: \(s.objects) objects, \(s.bytes) bytes, depth \(s.depth)"
+        } catch {
+            throw Mismatch(description: "verification failed: \(error)")
+        }
+    }
+    print("check \(c.name): ok (\(input.count) bytes, \(path)\(verified))")
 }
 
 @main

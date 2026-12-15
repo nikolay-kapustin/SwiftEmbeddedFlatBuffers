@@ -27,3 +27,7 @@ NODE_SHA256_X64=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
 # package, so flatc and the JS reference come from one release.
 FLATBUFFERS_TAG=v25.9.23
 FLATBUFFERS_COMMIT=187240970746d00bbd26b0f5873ed54d2477f9f3
+
+# JS packages: exact versions and sha512 integrity live in
+# Containers/js/package-lock.json (flatbuffers 25.9.23, typescript 5.9.3;
+# TypeScript 7 ships per-architecture native binaries, 5.9 is plain JS).

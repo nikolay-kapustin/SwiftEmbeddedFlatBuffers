@@ -53,11 +53,35 @@ struct BackwardWriter: ~Copyable, ~Escapable {
     /// at a distance that is a multiple of `alignment`.
     @inlinable
     func padding(alignment: Int, extra: Int) throws(FlatBufferError) -> Int {
+        try padding(from: used, alignment: alignment, extra: extra)
+    }
+
+    /// `padding(alignment:extra:)` as if `start` bytes had been written.
+    @inlinable
+    func padding(from start: Int, alignment: Int, extra: Int) throws(FlatBufferError) -> Int {
         try checkPowerOfTwo(alignment)
         guard extra >= 0 else { throw .arithmeticOverflow }
-        let target = try checkedAdd(used, extra)
+        let target = try checkedAdd(start, extra)
         let remainder = target & (alignment &- 1)
         return (alignment &- remainder) & (alignment &- 1)
+    }
+
+    /// `used` after `prep(alignment, extra, blockBytes)` and its block,
+    /// starting from `start` written bytes. Writes nothing: an operation of
+    /// several blocks chains these to measure all of them, then calls
+    /// `requireCapacity` once before its first write.
+    @inlinable
+    func blockEnd(
+        from start: Int, alignment: Int, extra: Int, blockBytes: Int
+    ) throws(FlatBufferError) -> Int {
+        let pad = try padding(from: start, alignment: alignment, extra: extra)
+        return try checkedAdd(try checkedAdd(start, pad), blockBytes)
+    }
+
+    /// Throws `bufferTooSmall` unless `end` bytes in total fit the storage.
+    @inlinable
+    func requireCapacity(_ end: Int) throws(FlatBufferError) {
+        guard end <= storage.count else { throw .bufferTooSmall }
     }
 
     /// `prep(a, extra)`: reserves `pad + blockBytes`, writes `pad` zeros and

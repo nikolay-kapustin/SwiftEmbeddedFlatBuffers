@@ -1,0 +1,12 @@
+// Evolution of enums and unions, old side.
+namespace EvolutionEnvelope;
+enum Level : ubyte { Low = 0, High = 1 }
+table Ping { seq:uint; }
+union Message { Ping }
+table Envelope {
+  level:Level;            // slot 0
+  message:Message;        // slots 1, 2
+  messages:[Message];     // slots 3, 4
+}
+root_type Envelope;
+file_identifier "ENVL";

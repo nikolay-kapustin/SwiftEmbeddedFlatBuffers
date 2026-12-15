@@ -1,0 +1,53 @@
+// Stage 5 reference schema (specification §6.1): root with an identifier,
+// inline structs, every scalar width, defaults and an optional, an enum,
+// strings, vectors of scalars, structs, strings and tables, a child table
+// with a schema cycle, and a union of two table kinds.
+// Slot = declaration order; a union takes two slots (type, value).
+namespace Telemetry;
+
+enum Mode : ubyte { Idle = 0, Active = 1, Fault = 2 }
+
+struct Vec3 { x:float; y:float; z:float; }        // size 12, align 4
+struct Stamp { seconds:ulong; nanos:uint; }       // size 16, align 8 (4 bytes padding)
+
+table Reading { sensor:uint; value:double; label:string; }
+table Alarm { code:ushort; message:string (required); }
+table Calibration { offset:float = 0; gain:float = 1; }
+
+union Event { Reading, Alarm }                    // tags 1, 2
+
+table Device {
+  name:string (required);                         // slot 0
+  serial:ulong;                                   // slot 1
+  parent:Device;                                  // slot 2, schema cycle
+}
+
+table Frame {
+  b:bool;                 // slot 0
+  i8:byte;                // slot 1
+  u8:ubyte;               // slot 2
+  i16:short;              // slot 3
+  u16:ushort;             // slot 4
+  i32:int;                // slot 5
+  u32:uint;               // slot 6
+  i64:long;               // slot 7
+  u64:ulong;              // slot 8
+  f32:float;              // slot 9
+  f64:double;             // slot 10
+  mode:Mode = Active;     // slot 11, enum with a non-zero default
+  limit:int = 100;        // slot 12
+  battery:ubyte = null;   // slot 13, optional
+  stamp:Stamp;            // slot 14
+  position:Vec3;          // slot 15
+  name:string;            // slot 16
+  tags:[string];          // slot 17
+  samples:[short];        // slot 18
+  path:[Vec3];            // slot 19
+  readings:[Reading];     // slot 20
+  device:Device (required); // slot 21
+  event:Event;            // slots 22 (event_type), 23 (event)
+  calibration:Calibration; // slot 24
+}
+
+root_type Frame;
+file_identifier "TLMY";

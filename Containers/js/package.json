@@ -1,0 +1,11 @@
+{
+  "name": "flatbuffers-embedded-js-tools",
+  "private": true,
+  "description": "Pinned JS packages of the build image: the official FlatBuffers runtime (same release as flatc) and the TypeScript compiler for generated accessors.",
+  "dependencies": {
+    "flatbuffers": "25.9.23"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

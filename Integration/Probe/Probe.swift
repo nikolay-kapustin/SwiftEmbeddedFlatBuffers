@@ -1,4 +1,5 @@
-// Smoke probe shared by Wasm, Cortex-M0 and RV32 images (stages 1–4).
+// Smoke probe shared by Wasm, Cortex-M0 and RV32 images (stages 1–5;
+// stage 5 is in TelemetryProbe.swift).
 // A separate module that imports the embedded core and calls its public API.
 // The startup code passes 41 and expects 42; any other value is a failure.
 

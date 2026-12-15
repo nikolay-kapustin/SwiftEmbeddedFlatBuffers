@@ -5,9 +5,9 @@
 # local settings or secrets) and runs the requested profile.
 set -eu
 
-profile=${1:?usage: container-run.sh tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|all}
+profile=${1:?usage: container-run.sh tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|union-ts|all}
 case "$profile" in
-  tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|all) ;;
+  tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|union-ts|all) ;;
   *) echo "unknown profile: $profile" >&2; exit 2 ;;
 esac
 
@@ -46,6 +46,12 @@ run_probe() {
   cp -R ".build/probe/$1/." "$out/probe-$1/"
 }
 
+run_union_ts() {
+  sh Integration/UnionVectorTS/run.sh
+  mkdir -p "$out/union-ts"
+  cp -R .build/union-ts/bin .build/union-ts/json .build/union-ts/ts "$out/union-ts/"
+}
+
 run_tools() {
   flatc --version
   node --version
@@ -59,6 +65,7 @@ case "$profile" in
   interop) run_interop ;;
   embedded) run_embedded ;;
   wasm|cortex-m0|rv32) run_probe "$profile" ;;
+  union-ts) run_union_ts ;;
   tools) run_tools ;;
   fixtures) sh Scripts/generate-fixtures.sh write "$out" ;;
   all)
