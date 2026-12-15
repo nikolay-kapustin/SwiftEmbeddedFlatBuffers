@@ -20,6 +20,7 @@ out=/artifacts/$profile
 mkdir -p "$out"
 
 run_host() {
+  python3 -I Scripts/test-check-budget.py
   swift --version
   sh Scripts/generate-fixtures.sh check
   swift build --build-tests

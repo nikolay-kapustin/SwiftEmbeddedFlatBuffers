@@ -1,0 +1,16 @@
+{
+  "limits": {
+    "verify_stack_bytes": 1024,
+    "probe_stack_bytes": 4096,
+    "code_bytes": 40960,
+    "static_data_bytes": 1024,
+    "verify_mean_microseconds": 250,
+    "verify_max_cycles": 40000
+  },
+  "reference_load": {
+    "message_bytes": 536,
+    "objects": 21,
+    "runs": 256,
+    "cpu_mhz": 160
+  }
+}

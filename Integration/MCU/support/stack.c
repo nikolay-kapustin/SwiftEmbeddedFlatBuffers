@@ -19,7 +19,7 @@ extern void fb_platform_write(const char *);  // the board's console
 #endif
 
 #define FB_PATTERN 0xA5A5A5A5u
-#define FB_MARGIN 64u  // bytes kept below the measuring frame
+#define FB_MARGIN 64u  // not painted below the current SP, but counted in the result
 
 static uintptr_t current_sp(void) {
     uintptr_t sp;
@@ -99,5 +99,9 @@ uint32_t fb_main(void) {
     if (result != 42u) return result;
     result = fb_measure(fb_probe_telemetry, 41, "fb_probe_telemetry");
     if (result != 42u) return result;
+#if defined(FB_NO_CORPUS)
+    return 42u;  // the image whose code size is measured
+#else
     return fb_corpus_main();
+#endif
 }

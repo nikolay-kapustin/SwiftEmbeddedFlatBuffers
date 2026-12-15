@@ -9,9 +9,10 @@ cannot reach USB devices. Build first, then run, lending the port from Pult:
 
 Uses the ROM loader commands SYNC, GET_SECURITY_INFO, MEM_BEGIN, MEM_DATA and
 MEM_END only. Nothing here can write flash: the next reset starts the
-firmware that was on the board. Exit status 0 only for `FB-END PASS`.
+firmware that was on the board. Exit status 0 only for `FB-END PASS` within
+the limits of Integration/MCU/esp32c6/budget.json.
 """
-import fcntl, os, select, struct, sys, termios, time, tty
+import fcntl, importlib.util, os, select, struct, sys, termios, time, tty
 
 RAM = (0x40800000, 0x40820000)  # the region of link.ld
 CHIP_ID = 13                    # ESP32-C6
@@ -22,6 +23,14 @@ BLOCK = 1024
 
 class Failure(Exception):
     pass
+
+
+def within_budget(report):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "check-budget.py")
+    spec = importlib.util.spec_from_file_location("check_budget", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.check("board", report)
 
 
 def load_segments(path):
@@ -149,7 +158,7 @@ def run(board, entry, segments, seconds):
         if stop >= 0 and b"\n" in text[stop:]:
             report = text[max(begin, 0):text.index(b"\n", stop)].decode("ascii", "replace").replace("\r", "")
             print(report)
-            return report.endswith("FB-END PASS") and begin >= 0
+            return report.endswith("FB-END PASS") and begin >= 0 and within_budget(report)
     raise Failure(f"no complete report in {seconds} s: {text!r}")
 
 

@@ -110,11 +110,11 @@ static int measure_verifier(void) {
     if (message_size == 0) return 0;
     if (fb_measure(verify_once, 41, "verifyRoot") != 42u) return 0;
 
-    uint32_t best = 0xFFFFFFFFu, worst = 0, total = 0;
+    uint32_t best = 0xFFFFFFFFu, worst = 0, total = 0, objects = 0;
     uint32_t t0 = ticks();
     for (uint32_t i = 0; i < RUNS; ++i) {
         uint32_t c0 = cycles();
-        uint32_t objects = fb_bench_verify(message, message_size);
+        objects = fb_bench_verify(message, message_size);
         uint32_t spent = cycles() - c0;
         if (objects != 21u) return 0;
         if (spent < best) best = spent;
@@ -124,7 +124,9 @@ static int measure_verifier(void) {
     uint32_t elapsed = ticks() - t0;
     fb_put_text("verifyRoot: message ");
     fb_put_number(message_size);
-    fb_put_text(" bytes, cycles min ");
+    fb_put_text(" bytes, ");
+    fb_put_number(objects);
+    fb_put_text(" objects, cycles min ");
     fb_put_number(best);
     fb_put_text(" max ");
     fb_put_number(worst);

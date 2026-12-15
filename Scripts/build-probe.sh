@@ -46,13 +46,19 @@ swiftc $common $extra_swift -target "$triple" -module-name TelemetryBindings -I 
 swiftc $common $extra_swift -target "$triple" -module-name MutationCorpus -I "$core/modules" -I "$dir/modules" \
   -emit-module -emit-module-path "$dir/modules/MutationCorpus.swiftmodule" \
   -c Integration/Corpus/MutationCorpus.swift -o "$dir/MutationCorpus.o"
-probe_sources="Integration/Probe/Probe.swift Integration/Probe/TelemetryProbe.swift Integration/Probe/CorpusProbe.swift"
+probe_sources="Integration/Probe/Probe.swift Integration/Probe/TelemetryProbe.swift"
 if [ "$target" = esp32c6 ]; then probe_sources="$probe_sources Integration/Probe/VerifyBench.swift"; fi
 # shellcheck disable=SC2086
 swiftc $common $extra_swift -target "$triple" -module-name Probe -I "$core/modules" -I "$dir/modules" \
   -c $probe_sources -o "$dir/Probe.o"
 
-objects="$dir/Probe.o $dir/TelemetryBindings.o $dir/MutationCorpus.o $dir/corpus.o $core/FlatBuffersCore.o $dir/runtime.o"
+# Its own object, so that an image can be linked without the corpus.
+# shellcheck disable=SC2086
+swiftc $common $extra_swift -target "$triple" -module-name CorpusProbe -I "$core/modules" -I "$dir/modules" \
+  -c Integration/Probe/CorpusProbe.swift -o "$dir/CorpusProbe.o"
+
+code_objects="$dir/Probe.o $dir/TelemetryBindings.o $core/FlatBuffersCore.o $dir/runtime.o"
+objects="$code_objects $dir/CorpusProbe.o $dir/MutationCorpus.o $dir/corpus.o"
 # MCU images also link the stack meter (Integration/MCU/support/stack.c).
 mcu_objects="$objects $dir/stack.o"
 cflags="-Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Wall -Werror"
@@ -83,6 +89,7 @@ case "$target" in
     ld.lld -T Integration/MCU/cortex-m0/link.ld --gc-sections -Map="$dir/probe.map" \
       -o "$dir/probe.elf" "$dir/startup.o" $mcu_objects
     image=$dir/probe.elf
+    mcu_flags=$arm start_objects=$dir/startup.o
     ;;
   rv32)
     rv="--target=riscv32-unknown-elf -march=$RV32_MARCH -mabi=$RV32_MABI"
@@ -98,6 +105,7 @@ case "$target" in
     ld.lld -T Integration/MCU/rv32/link.ld --gc-sections -Map="$dir/probe.map" \
       -o "$dir/probe.elf" "$dir/startup.o" $mcu_objects
     image=$dir/probe.elf
+    mcu_flags=$rv start_objects=$dir/startup.o
     ;;
   esp32c6)
     rv="--target=riscv32-unknown-elf -march=$RV32_MARCH -mabi=$RV32_MABI"
@@ -115,8 +123,27 @@ case "$target" in
     ld.lld -T Integration/MCU/esp32c6/link.ld --gc-sections -Map="$dir/probe.map" \
       -o "$dir/probe.elf" "$dir/startup.o" "$dir/board.o" $mcu_objects
     image=$dir/probe.elf
+    mcu_flags="$rv -DFB_BOARD" start_objects="$dir/startup.o $dir/board.o"
     ;;
 esac
+
+# The same image without the corrupted-message corpus: its .text is the code
+# size of the library, the bindings and the probes (Integration/targets.md).
+if [ "$target" != wasm ]; then
+  # shellcheck disable=SC2086
+  clang $mcu_flags $cflags -DFB_NO_CORPUS -c Integration/MCU/support/stack.c -o "$dir/stack-code.o"
+  # shellcheck disable=SC2086
+  ld.lld -T "Integration/MCU/$target/link.ld" --gc-sections -Map="$dir/code.map" \
+    -o "$dir/code.elf" $start_objects $code_objects "$dir/stack-code.o"
+  llvm-nm "$dir/code.elf" > "$dir/code-nm.txt"
+  if ! grep -qw fb_probe_telemetry "$dir/code-nm.txt" || grep -i corpus "$dir/code-nm.txt"; then
+    echo "audit: code.elf lacks the probes or still contains the corpus"; exit 1
+  fi
+  llvm-objdump -h "$dir/code.elf" > "$dir/code-sections.txt"
+  awk -v t="$target" '$2 ~ /^\.(text|data|bss)$/ { printf "size %s %s: %s\n", t, $2, $3 }' "$dir/code-sections.txt" |
+    while read -r a b c hex; do echo "$a $b $c $((0x$hex)) bytes"; done
+fi
+if [ "$target" = esp32c6 ]; then python3 Scripts/check-budget.py code "$dir/code-sections.txt"; fi
 
 # --- Audit of the final image -------------------------------------------
 # Any tool failure stops the audit: an unreadable symbol table is not "clean".
@@ -242,6 +269,8 @@ PY
     if [ "$status" -ne 0 ]; then echo "rv32: FAIL (qemu exit $status)"; exit 1; fi
     echo "rv32: PASS (fb_probe(41) == 42, test finisher 0x5555)"
     require_stack_report
+    # The same Swift code as on the ESP32-C6: the board's limit, checked early.
+    python3 Scripts/check-budget.py stack "$dir/run.log"
     ;;
   esp32c6)
     llvm-objdump -d "$image" > "$dir/disasm.txt"
