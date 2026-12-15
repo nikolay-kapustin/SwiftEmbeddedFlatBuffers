@@ -8,7 +8,7 @@
 #   sh Scripts/podman-test.sh interop    # FixtureTool <-> flatc for every fixture
 #   sh Scripts/podman-test.sh union-ts   # union vectors: core <-> flatc <-> TypeScript
 #   sh Scripts/podman-test.sh embedded   # 3 triples, -no-allocations, lifetime checks
-#   sh Scripts/podman-test.sh wasm       # probe in Node.js
+#   sh Scripts/podman-test.sh wasm       # probe in Node.js, exchange with JS
 #   sh Scripts/podman-test.sh cortex-m0  # probe in qemu-system-arm -M microbit
 #   sh Scripts/podman-test.sh rv32       # probe in qemu-system-riscv32 -M virt
 #   sh Scripts/podman-test.sh esp32c6    # board image, built and audited only (see Scripts/esp32c6-run.py)

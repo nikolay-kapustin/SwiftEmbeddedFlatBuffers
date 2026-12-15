@@ -1,0 +1,63 @@
+# The same profile as locally, in Podman: sh Scripts/podman-test.sh all.
+# The ESP32-C6 board is not here: its image is built and audited, its run is
+# manual (Integration/targets.md).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  all:
+    name: podman-test all (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: The ignore rules
+        run: sh Scripts/check-ignore.sh
+
+      - name: Host
+        run: |
+          podman --version
+          podman info --format '{{.Host.Arch}} rootless={{.Host.Security.Rootless}}'
+          df -h /
+
+      - name: Build the image from the pinned toolchain
+        run: sh Scripts/podman-test.sh image
+
+      - name: Run every profile
+        shell: bash  # with pipefail: the status is the script's, not tee's
+        run: |
+          mkdir -p artifacts
+          sh Scripts/podman-test.sh all 2>&1 | tee artifacts/console.log
+
+      - name: The checkout is still clean
+        run: |
+          git status --porcelain
+          test -z "$(git status --porcelain)"
+
+      # After a failure too: official inputs and schemas, binaries of every
+      # writer, JSON, link maps, section tables, run logs, the whole console.
+      - name: Keep the artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifacts-amd64
+          path: |
+            artifacts/all/
+            artifacts/console.log
+          if-no-files-found: warn
+          retention-days: 14

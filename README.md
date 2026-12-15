@@ -239,6 +239,22 @@ If a Swift 6.4 toolchain is installed locally, `swift test` and
 `sh Scripts/build-embedded.sh` also work without the container, for quick
 iteration.
 
+GitHub Actions (`.github/workflows/ci.yml`) builds the same image and runs
+the same `sh Scripts/podman-test.sh all` on linux/amd64. It also checks the
+rules of `.gitignore` (`sh Scripts/check-ignore.sh`). Binaries, inputs, schemas
+and logs are kept in `artifacts/<profile>/`, after a failed run too.
+
+## What is verified where
+
+| Platform | Level |
+|---|---|
+| RV32IMAC | Real ESP32-C6, running from SRAM, and QEMU |
+| ARMv6-M, Cortex-M0 | QEMU only, no real hardware yet |
+| wasm32 | Node.js |
+| Linux | Native tests in Podman, debug and release |
+
+Limits and measurements are in [Integration/targets.md](Integration/targets.md).
+
 ## Layout
 
 | Path | Purpose |
@@ -248,11 +264,12 @@ iteration.
 | `Integration/Schema/`, `Interop/fixtures/` | Reference schemas, JSON inputs and the `flatc` binaries built from them. `Scripts/generate-fixtures.sh` regenerates them in Podman, and the `host` profile checks that they are reproducible. `TelemetryBindings.swift` is the hand-written, generator-shaped binding of `Telemetry.fbs` (module `TelemetryBindings`). |
 | `Integration/CompileChecks/` | Positive and negative compile checks for lifetimes, exclusivity and typed offsets. |
 | `Integration/Host/` | `FixtureTool`: host utility that builds and checks the fixtures through the public API, for the exchange with `flatc` (`Scripts/test-interop.sh`). |
-| `Integration/Corpus/` | Corrupted-message corpus: 15735 damaged copies of `flatc` messages, verified and read in the host tests and in every image; all outcomes must match the host. |
+| `Integration/Fixtures/` | Verification schemas of all 15 official fixtures, shared by the host tool, the Wasm exchange and the corpus. Every official input passes full verification before anything is decoded. |
+| `Integration/Corpus/` | Corrupted-message corpus: 32418 damaged copies of `flatc` messages, verified and read in the host tests and in every image; all outcomes must match the recorded digests. Investigate a mismatch before changing a digest. |
 | `Integration/UnionVectorTS/` | Union vector exchange between the core, `flatc` and TypeScript (generated accessors and npm `flatbuffers`). |
-| `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU, Node.js and the ESP32-C6 board. `Integration/Wasm/exports.c` and `Exports.swift` are the Wasm ↔ JS exchange module. |
+| `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU, Node.js and the ESP32-C6 board. `Integration/Wasm/exports.c`, `Exports.swift` and `WasmFixtures.swift` are the Wasm ↔ JS exchange module. |
 | `Integration/targets.md` | Targets, tool versions, flags, and the stack, code and time budget of the ESP32-C6, which the scripts enforce. |
-| `Interop/src/` | TypeScript side of the exchange: official `flatc --ts` classes and npm `flatbuffers`. Every schema except `UnionVector.fbs` (see `Integration/UnionVectorTS/`) through files, Telemetry also through Wasm memory. |
+| `Interop/src/` | TypeScript side of the exchange: official `flatc --ts` classes and npm `flatbuffers`. All 15 fixtures go through files and through Wasm memory. |
 | `Containers/` | Build image recipe and the toolchain lock. |
 | `Scripts/` | Podman runner, embedded build, compile checks and probes. |
 

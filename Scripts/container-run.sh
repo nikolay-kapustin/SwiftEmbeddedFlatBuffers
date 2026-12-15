@@ -19,6 +19,55 @@ cd /work
 out=/artifacts/$profile
 mkdir -p "$out"
 
+# Copies whatever exists of SOURCE... into $out/NAME: after a failure only a
+# part of the files is there, and that part is the diagnostics.
+keep() {
+  name=$1
+  shift
+  result=0
+  for item in "$@"; do
+    if [ ! -e "$item" ]; then continue; fi
+    mkdir -p "$out/$name" && cp -R "$item" "$out/$name/" || result=1
+  done
+  return "$result"
+}
+
+# Runs on every exit, so a failed profile leaves its binaries and logs too.
+# The status of the run is kept; a failed copy fails a successful run.
+collect() {
+  status=$?
+  trap - EXIT
+  set +e
+  copied=0
+  keep interop .build/interop/swift .build/interop/js .build/interop/json || copied=1
+  # One archive: flatc writes names that differ only by case (Telemetry.ts,
+  # telemetry.ts), which the disk of a Mac cannot hold side by side.
+  if [ -d .build/interop-js/generated ]; then
+    mkdir -p "$out/interop" &&
+      tar -cf "$out/interop/typescript.tar" --exclude=node_modules -C .build interop-js || copied=1
+  fi
+  keep union-ts .build/union-ts/in .build/union-ts/bin .build/union-ts/json .build/union-ts/ts || copied=1
+  keep embedded .build/embedded/* || copied=1
+  for target in wasm cortex-m0 rv32 esp32c6; do
+    keep "probe-$target" ".build/probe/$target"/* || copied=1
+  done
+  # What the messages were made from and compared with.
+  case "$profile" in
+    interop|union-ts|wasm|all) keep inputs Interop/fixtures Integration/Schema || copied=1 ;;
+  esac
+  if [ "$copied" -ne 0 ]; then
+    echo "artifacts: some files were not copied" >&2
+    if [ "$status" -eq 0 ]; then status=1; fi
+  fi
+  if [ "$status" -eq 0 ]; then
+    echo "profile $profile: OK"
+  else
+    echo "profile $profile: FAILED (exit $status), see artifacts/$profile/" >&2
+  fi
+  exit "$status"
+}
+trap collect EXIT
+
 run_host() {
   python3 -I Scripts/test-check-budget.py
   swift --version
@@ -30,27 +79,19 @@ run_host() {
 
 run_interop() {
   sh Scripts/test-interop.sh
-  mkdir -p "$out/interop"
-  cp -R .build/interop/swift .build/interop/json "$out/interop/"
 }
 
 run_embedded() {
   sh Scripts/build-embedded.sh
   sh Scripts/compile-checks.sh
-  mkdir -p "$out/embedded"
-  cp -R .build/embedded/. "$out/embedded/"
 }
 
 run_probe() {
   sh Scripts/build-probe.sh "$1"
-  mkdir -p "$out/probe-$1"
-  cp -R ".build/probe/$1/." "$out/probe-$1/"
 }
 
 run_union_ts() {
   sh Integration/UnionVectorTS/run.sh
-  mkdir -p "$out/union-ts"
-  cp -R .build/union-ts/bin .build/union-ts/json .build/union-ts/ts "$out/union-ts/"
 }
 
 run_tools() {
@@ -82,4 +123,3 @@ case "$profile" in
     ;;
   *) echo "unknown profile: $profile" >&2; exit 2 ;;
 esac
-echo "profile $profile: OK"
