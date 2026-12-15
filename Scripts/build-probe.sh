@@ -135,7 +135,8 @@ if [ "$target" != wasm ]; then
     echo "audit: undefined symbols in $image:"; echo "$undefined"; exit 1
   fi
 fi
-if grep -Ew '(_?malloc|_?calloc|_?realloc|_?free|_?posix_memalign|_?aligned_alloc|swift_allocObject|swift_slowAlloc|swift_allocBox|swift_allocEmptyBox)' "$dir/nm.txt"; then
+allocators='(_?malloc|_?calloc|_?realloc|_?free|_?posix_memalign|_?aligned_alloc|swift_allocObject|swift_slowAlloc|swift_allocBox|swift_allocEmptyBox)'
+if grep -Ew "$allocators" "$dir/nm.txt"; then
   echo "audit: allocator symbol present in $image"; exit 1
 fi
 echo "audit: $target image has no undefined or allocator symbols"
@@ -188,6 +189,24 @@ case "$target" in
     node Integration/Wasm/run-probe.mjs "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?
     cat "$dir/run.log"
     if [ "$status" -ne 0 ]; then echo "wasm: FAIL (node exit $status)"; exit 1; fi
+
+    # The exchange module (§4.6): its own image, so that the probe stays as is.
+    # shellcheck disable=SC2086
+    swiftc $common -target "$triple" -module-name WasmExchange -I "$core/modules" -I "$dir/modules" \
+      -c Integration/Wasm/Exports.swift Integration/Probe/TelemetryProbe.swift -o "$dir/WasmExchange.o"
+    # shellcheck disable=SC2086
+    clang --target=wasm32-unknown-unknown $cflags -c Integration/Wasm/exports.c -o "$dir/exports.o"
+    exports=""
+    for name in buffer_ptr capacity encode result_ptr result_len verify check; do exports="$exports --export=fb_$name"; done
+    # shellcheck disable=SC2086
+    wasm-ld --no-entry --export-memory $exports --gc-sections -Map="$dir/exchange.map" -o "$dir/exchange.wasm" \
+      "$dir/WasmExchange.o" "$dir/exports.o" "$dir/TelemetryBindings.o" "$core/FlatBuffersCore.o" "$dir/runtime.o"
+    llvm-nm "$dir/exchange.wasm" > "$dir/exchange-nm.txt"
+    if ! grep -qw fb_encode "$dir/exchange-nm.txt" || grep -Ew "$allocators" "$dir/exchange-nm.txt"; then
+      echo "audit: exchange.wasm is unreadable or has an allocator"; exit 1
+    fi
+    sh Scripts/build-interop-js.sh
+    node .build/interop-js/dist/src/wasm.js "$dir/exchange.wasm" Interop/fixtures
     ;;
   cortex-m0)
     # Vector table at 0: initial SP inside RAM, Reset handler with Thumb bit.

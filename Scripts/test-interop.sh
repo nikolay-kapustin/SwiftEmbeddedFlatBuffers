@@ -1,7 +1,7 @@
 #!/bin/sh
 # Swift <-> flatc exchange for every fixture case (§6.2, directions 1 and 3).
-# Runs inside the Podman image, from the project root. The JS direction and
-# the Wasm exchange are added in stage 6.
+# Runs inside the Podman image, from the project root. The exchange through
+# the memory of the Wasm module is part of Scripts/build-probe.sh wasm.
 #
 #   1. flatc -> Swift: FixtureTool reads the committed flatc binaries
 #      (generate-fixtures.sh check proves they are reproducible).
@@ -13,6 +13,8 @@
 #      is known to match (cases marked yes below). Elsewhere flatc shares
 #      vtables, drops -0.0, orders blocks its own way or pads union vectors
 #      differently.
+#   5. Telemetry: the official JS builder -> FixtureTool, and the Swift and
+#      flatc binaries -> the official JS reader (Interop/src).
 # Output: .build/interop/ (FixtureTool, binaries, JSON).
 set -eu
 
@@ -115,4 +117,15 @@ run_case envelope_v2 Evolution/EnvelopeV2.fbs envelope_v2.json - no
 run_case union_vector_empty UnionVector.fbs union_vector_empty.json - no
 run_case union_vector_mixed UnionVector.fbs union_vector_mixed.json - no
 run_case union_vector_absent UnionVector.fbs union_vector_absent.json - yes
+
+sh Scripts/build-interop-js.sh
+reference=.build/interop-js/dist/src/reference.js
+mkdir -p "$out/js"
+for name in telemetry telemetry_minimal; do
+  node "$reference" encode "$name" "$out/js/$name.bin"
+  "$tool" check "$name" "$out/js/$name.bin"
+  node "$reference" check "$name" "$out/swift/$name.bin" swift
+  node "$reference" check "$name" "$fx/$name.bin" official
+  node "$reference" check "$name" "$out/js/$name.bin" official
+done
 echo "interop: ok"

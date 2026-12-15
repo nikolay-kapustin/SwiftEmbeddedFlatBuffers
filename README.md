@@ -211,7 +211,7 @@ sh Scripts/podman-test.sh interop    # Swift builder <-> flatc for every fixture
 sh Scripts/podman-test.sh union-ts   # union vectors: core <-> flatc <-> TypeScript
 sh Scripts/podman-test.sh embedded   # armv6m / riscv32 / wasm32 with -no-allocations,
                                      # plus lifetime compile checks
-sh Scripts/podman-test.sh wasm       # smoke probe in Node.js
+sh Scripts/podman-test.sh wasm       # smoke probe in Node.js and the exchange with JS
 sh Scripts/podman-test.sh cortex-m0  # smoke probe in qemu-system-arm -M microbit,
                                      # with the peak stack of each probe
 sh Scripts/podman-test.sh rv32       # smoke probe in qemu-system-riscv32 -M virt, same
@@ -250,7 +250,8 @@ iteration.
 | `Integration/Host/` | `FixtureTool`: host utility that builds and checks the fixtures through the public API, for the exchange with `flatc` (`Scripts/test-interop.sh`). |
 | `Integration/Corpus/` | Corrupted-message corpus: 15735 damaged copies of `flatc` messages, verified and read in the host tests and in every image; all outcomes must match the host. |
 | `Integration/UnionVectorTS/` | Union vector exchange between the core, `flatc` and TypeScript (generated accessors and npm `flatbuffers`). |
-| `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU, Node.js and the ESP32-C6 board. |
+| `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU, Node.js and the ESP32-C6 board. `Integration/Wasm/exports.c` and `Exports.swift` are the Wasm ↔ JS exchange module. |
+| `Interop/src/` | TypeScript side of the Telemetry exchange: official `flatc --ts` classes and npm `flatbuffers`, through files and through Wasm memory. |
 | `Containers/` | Build image recipe and the toolchain lock. |
 | `Scripts/` | Podman runner, embedded build, compile checks and probes. |
 
