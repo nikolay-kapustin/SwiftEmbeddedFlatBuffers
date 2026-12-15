@@ -30,6 +30,8 @@ flatc --binary -o "$bin" "$schema/Fields.fbs" "$fx/fields_values.json" "$fx/fiel
 flatc --binary -o "$bin" "$schema/Evolution/ItemV1.fbs" "$fx/item_v1.json"
 flatc --binary -o "$bin" "$schema/Evolution/ItemV2.fbs" "$fx/item_v2.json"
 flatc --binary -o "$bin" "$schema/Collections.fbs" "$fx/collections.json"
+flatc --binary --size-prefixed -o "$tmp/prefixed" "$schema/Collections.fbs" "$fx/collections.json"
+mv "$tmp/prefixed/collections.bin" "$bin/collections_prefixed.bin"
 flatc --binary -o "$bin" "$schema/Telemetry.fbs" "$fx/telemetry.json" "$fx/telemetry_minimal.json"
 flatc --binary -o "$bin" "$schema/Evolution/EnvelopeV1.fbs" "$fx/envelope_v1.json"
 flatc --binary -o "$bin" "$schema/Evolution/EnvelopeV2.fbs" "$fx/envelope_v2.json"

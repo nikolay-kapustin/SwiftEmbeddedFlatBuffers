@@ -9,7 +9,12 @@ out=$root/.build/interop-js
 rm -rf "$out"
 mkdir -p "$out"
 cp -R "$root/Interop/src" "$root/Interop/package.json" "$root/Interop/tsconfig.json" "$out/"
-flatc --ts -o "$out/generated" "$root/Integration/Schema/Telemetry.fbs"
+schema=$root/Integration/Schema
+flatc --ts -o "$out/generated" "$schema/Telemetry.fbs"
+# One directory per schema: the evolution pairs share their namespaces.
+for fbs in Sample Fields Collections Evolution/ItemV1 Evolution/ItemV2 Evolution/EnvelopeV1 Evolution/EnvelopeV2; do
+  flatc --ts -o "$out/generated/${fbs##*/}" "$schema/$fbs.fbs"
+done
 ln -s /opt/js/node_modules "$out/node_modules"
 "$out/node_modules/.bin/tsc" -p "$out/tsconfig.json"
 echo "interop-js: built"

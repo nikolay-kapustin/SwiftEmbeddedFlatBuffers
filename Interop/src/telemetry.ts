@@ -13,13 +13,10 @@ import { Mode } from '../generated/telemetry/mode.js';
 import { Reading } from '../generated/telemetry/reading.js';
 import { Stamp } from '../generated/telemetry/stamp.js';
 import { Vec3 } from '../generated/telemetry/vec3.js';
+import { bytes, compare, I64_MIN, list, U64_MAX, utf8, type Writer } from './common.js';
 
 export const messages = ['telemetry', 'telemetry_minimal'] as const;
 export type Message = (typeof messages)[number];
-
-const I64_MIN = -(2n ** 63n);
-const U64_MAX = 2n ** 64n - 1n;
-const utf8 = (text: string) => Array.from(new TextEncoder().encode(text));
 
 // MARK: building
 
@@ -98,8 +95,6 @@ export function build(message: Message): Uint8Array {
 
 // MARK: reading
 
-const bytes = (value: string | Uint8Array | null) =>
-  value === null ? null : Array.from(value as Uint8Array);
 const vec = (v: Vec3 | null) => (v === null ? null : [v.x(), v.y(), v.z()]);
 const BYTES = flatbuffers.Encoding.UTF8_BYTES;
 
@@ -122,10 +117,6 @@ function eventModel(f: Frame): object | null {
     }
     default: return { type: f.eventType() };
   }
-}
-
-function list<T>(present: boolean, length: number, at: (i: number) => T): T[] | null {
-  return present ? Array.from({ length }, (_, i) => at(i)) : null;
 }
 
 /** Every value of a message, presence kept apart from emptiness. */
@@ -179,17 +170,7 @@ function expected(message: Message, negativeZero: boolean): ReturnType<typeof mo
   };
 }
 
-/**
- * Reads `data` with the official code and compares every value. Strict
- * deepEqual uses Object.is, so −0 and 0 differ. Repeated on a subrange of a
- * larger array with a non-zero byteOffset.
- */
-export function check(message: Message, data: Uint8Array, writer: 'swift' | 'official'): void {
-  const want = expected(message, writer === 'swift');
-  assert.deepEqual(model(data), want, `${message} from ${writer}`);
-  const larger = new Uint8Array(data.length + 24).fill(0xee);
-  larger.set(data, 8);
-  const part = larger.subarray(8, 8 + data.length);
-  assert.equal(part.byteOffset, 8);
-  assert.deepEqual(model(part), want, `${message} from ${writer}, subrange`);
+/** Reads `data` with the official code and compares every value. */
+export function check(message: Message, data: Uint8Array, writer: Writer): void {
+  compare(`${message} from ${writer}`, data, model, expected(message, writer === 'swift'));
 }

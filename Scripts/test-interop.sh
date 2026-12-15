@@ -13,7 +13,7 @@
 #      is known to match (cases marked yes below). Elsewhere flatc shares
 #      vtables, drops -0.0, orders blocks its own way or pads union vectors
 #      differently.
-#   5. Telemetry: the official JS builder -> FixtureTool, and the Swift and
+#   5. every schema but UnionVector (Scripts/podman-test.sh union-ts): the official JS builder -> FixtureTool, and the Swift and
 #      flatc binaries -> the official JS reader (Interop/src).
 # Output: .build/interop/ (FixtureTool, binaries, JSON).
 set -eu
@@ -110,6 +110,7 @@ run_case fields_empty Fields.fbs fields_empty.json - yes
 run_case item_v1 Evolution/ItemV1.fbs item_v1.json - yes
 run_case item_v2 Evolution/ItemV2.fbs item_v2.json - yes
 run_case collections Collections.fbs collections.json - no
+run_case collections_prefixed Collections.fbs collections.json --size-prefixed no
 run_case telemetry Telemetry.fbs telemetry.json - no
 run_case telemetry_minimal Telemetry.fbs telemetry_minimal.json - no
 run_case envelope_v1 Evolution/EnvelopeV1.fbs envelope_v1.json - no
@@ -121,11 +122,13 @@ run_case union_vector_absent UnionVector.fbs union_vector_absent.json - yes
 sh Scripts/build-interop-js.sh
 reference=.build/interop-js/dist/src/reference.js
 mkdir -p "$out/js"
-for name in telemetry telemetry_minimal; do
+node "$reference" list > "$out/js/cases.txt"
+[ "$(wc -l < "$out/js/cases.txt")" -eq 12 ] || { echo "interop: expected 12 JS cases" >&2; exit 1; }
+while read -r name; do
   node "$reference" encode "$name" "$out/js/$name.bin"
   "$tool" check "$name" "$out/js/$name.bin"
   node "$reference" check "$name" "$out/swift/$name.bin" swift
   node "$reference" check "$name" "$fx/$name.bin" official
   node "$reference" check "$name" "$out/js/$name.bin" official
-done
+done < "$out/js/cases.txt"
 echo "interop: ok"

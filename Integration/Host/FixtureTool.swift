@@ -190,7 +190,7 @@ enum C {
 
 let multiText = Array("Привет, 世界 😀".utf8)
 
-func encodeCollections(_ b: inout FlatBufferBuilder<32>) throws(FlatBufferError) {
+func encodeCollections(_ b: inout FlatBufferBuilder<32>, framing: Framing) throws(FlatBufferError) {
     let name = try b.createString(Array("FlatBuffers".utf8).span)
     let empty = try b.createString([UInt8]().span)
     let nul = try b.createString([0x61, 0x00, 0x62].span)
@@ -283,7 +283,7 @@ func encodeCollections(_ b: inout FlatBufferBuilder<32>) throws(FlatBufferError)
     try b.addStruct(slot: C.nested, buffer: &nested, alignment: 4)
     try b.addStruct(slot: C.mixed, buffer: &mixed, alignment: 4)
     let root = try b.endTable(as: CollectionsKind.self)
-    try b.finish(root: root, identifier: collectionsID)
+    try b.finish(root: root, framing: framing, identifier: collectionsID)
 }
 
 func bytes(_ view: FBStringView) -> [UInt8] {
@@ -377,7 +377,11 @@ let baseCases: [Case] = [
     Case(name: "item_v2", framing: .plain, identifier: itemID,
          encode: encodeItemV2, check: checkItemV2),
     Case(name: "collections", framing: .plain, identifier: collectionsID,
-         encode: encodeCollections, check: checkCollections),
+         encode: { b throws(FlatBufferError) in try encodeCollections(&b, framing: .plain) },
+         check: checkCollections),
+    Case(name: "collections_prefixed", framing: .sizePrefixed, identifier: collectionsID,
+         encode: { b throws(FlatBufferError) in try encodeCollections(&b, framing: .sizePrefixed) },
+         check: checkCollections),
 ]
 
 let cases = baseCases + stage5Cases

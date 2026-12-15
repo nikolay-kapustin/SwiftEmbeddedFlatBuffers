@@ -251,7 +251,7 @@ iteration.
 | `Integration/Corpus/` | Corrupted-message corpus: 15735 damaged copies of `flatc` messages, verified and read in the host tests and in every image; all outcomes must match the host. |
 | `Integration/UnionVectorTS/` | Union vector exchange between the core, `flatc` and TypeScript (generated accessors and npm `flatbuffers`). |
 | `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU, Node.js and the ESP32-C6 board. `Integration/Wasm/exports.c` and `Exports.swift` are the Wasm ↔ JS exchange module. |
-| `Interop/src/` | TypeScript side of the Telemetry exchange: official `flatc --ts` classes and npm `flatbuffers`, through files and through Wasm memory. |
+| `Interop/src/` | TypeScript side of the exchange: official `flatc --ts` classes and npm `flatbuffers`. Every schema except `UnionVector.fbs` (see `Integration/UnionVectorTS/`) through files, Telemetry also through Wasm memory. |
 | `Containers/` | Build image recipe and the toolchain lock. |
 | `Scripts/` | Podman runner, embedded build, compile checks and probes. |
 
