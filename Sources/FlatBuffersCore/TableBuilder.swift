@@ -206,23 +206,26 @@ extension FlatBufferBuilder {
     }
 
     // MARK: - Internals
+    //
+    // The short checks are always inlined: a call costs more than the check,
+    // in time on the host and in code size on the MCUs.
 
     /// The table is open and `slot` is one of its declared slots.
-    @inlinable
+    @inlinable @inline(__always)
     func checkSlot(_ slot: Int) throws(FlatBufferError) {
         try require(.table)
         guard slot >= 0, slot < table.fieldCount else { throw .invalidSlot }
     }
 
     /// `slot` has not been written yet in this table.
-    @inlinable
+    @inlinable @inline(__always)
     func checkDuplicate(_ slot: Int) throws(FlatBufferError) {
         guard table.slots[slot] == 0 else { throw .duplicateSlot }
     }
 
     /// A reference target of the open table: every target (table, string,
     /// vector) is 4-aligned and must exist before the table was opened.
-    @inlinable
+    @inlinable @inline(__always)
     func checkTarget(_ d: Int) throws(FlatBufferError) {
         guard d > 0, d <= table.startUsed, d & 3 == 0 else { throw .invalidOffset }
     }
@@ -250,7 +253,7 @@ extension FlatBufferBuilder {
     }
 
     /// Remembers that `slot` starts at distance `used` from the end.
-    @inlinable
+    @inlinable @inline(__always)
     @_lifetime(self: copy self)
     mutating func record(_ slot: Int) {
         // used ≤ capacity ≤ Int32.max fits UInt32; it is never 0 here.

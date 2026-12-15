@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Building a message is faster on the host: 3.6 → 2.6 µs for the benchmark
+  message with the same bindings, with less code and stack on Cortex-M0.
+  Checks and error codes are unchanged.
+- The Telemetry bindings are `@inlinable`. Bindings in a module of their own
+  need it: without it the same message took 9.3 µs.
+
 ## 0.1.0 (2026-12-16)
 
 First release.

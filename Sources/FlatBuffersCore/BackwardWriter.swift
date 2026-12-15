@@ -57,7 +57,7 @@ struct BackwardWriter: ~Copyable, ~Escapable {
     }
 
     /// `padding(alignment:extra:)` as if `start` bytes had been written.
-    @inlinable
+    @inlinable @inline(__always)
     func padding(from start: Int, alignment: Int, extra: Int) throws(FlatBufferError) -> Int {
         try checkPowerOfTwo(alignment)
         guard extra >= 0 else { throw .arithmeticOverflow }
@@ -90,7 +90,9 @@ struct BackwardWriter: ~Copyable, ~Escapable {
     /// guarantees the block fits.
     /// Returns `pad`. Throws `bufferTooSmall` without any change when the
     /// whole block does not fit.
-    @inlinable
+    // Always inlined: the alignment is nearly always a constant, which
+    // removes most of the checks at the call.
+    @inlinable @inline(__always)
     @_lifetime(self: copy self)
     @discardableResult
     mutating func prep(

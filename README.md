@@ -88,20 +88,19 @@ scalars of every width, structs and a union:
 
 | Operation | Apple M4, macOS | ESP32-C6, 160 MHz |
 |---|---:|---:|
-| Verify the whole message | 2.8 µs | 157 µs |
+| Verify the whole message | 2.6 µs | 160 µs |
 | Read every field, strings checked as UTF-8 | 1.6 µs | not measured |
-| Build the message | 9.3 µs | not measured |
+| Build the message | 2.6 µs | not measured |
 
 | Memory on the ESP32-C6 | Bytes |
 |---|---:|
 | Stack of the verification, up to 8 levels deep | 912 |
-| Code of the test image: library, bindings, probes and board support | 33 372 |
+| Code of the test image: library, bindings, probes and board support | 33 024 |
 | Heap | 0 |
 
 Swift 6.4.3. The Mac figures are medians of 31 batches of 20 000 calls with
 `-O`; repeat them with `sh Scripts/benchmark.sh`. The board figures are means
 of 256 calls with `-Osize`, running from SRAM; from flash the time differs.
-Building is the slowest of the three and has not been optimised yet.
 Limits that the scripts enforce are in [Integration/targets.md](Integration/targets.md).
 
 ## What is supported
@@ -281,6 +280,11 @@ before its bytes are walked. Fields, enum values and
 union tags of newer schemas are not checked; unknown tags are counted in
 the summary. `Integration/Schema/TelemetryBindings.swift` shows bindings in
 the shape the generator is expected to emit.
+
+Mark the functions of bindings `@inlinable` when they live in a module of
+their own. Without it the compiler cannot specialise them for the client's
+`FlatBufferBuilder<N>`, and building a message is several times slower on a
+host.
 
 ### Untrusted input
 
