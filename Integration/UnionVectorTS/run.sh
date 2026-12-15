@@ -1,9 +1,8 @@
 #!/bin/sh
 # Union vector exchange between flatc, TypeScript (generated accessors + npm
 # `flatbuffers`) and FlatBuffersCore: every binary is read by all three.
-# Runs inside the Podman image, from the project root:
+# Runs inside the Podman image, in the `all` profile or alone:
 #   sh Scripts/podman-test.sh union-ts
-# Not part of the `all` profile: the JS/TS direction joins it in stage 6.
 # Output: .build/union-ts/ (binaries, JSON of every reader, generated TS).
 set -eu
 

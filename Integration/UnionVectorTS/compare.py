@@ -26,7 +26,9 @@ produced = {
     "ts": ["empty", "absent", "mixed", "none_middle", "none_fake"],
     "swift": ["empty", "absent", "mixed"],
 }
-# (case, reader) pairs that must be refused with this text.
+# (case, reader) pairs that must be refused. Swift: exactly this error code,
+# so that "reader only: ..." (the verifier accepted the message) is a
+# failure. flatc: this text somewhere in its diagnostics.
 refused = {
     ("none_middle", "flatc"): "unknown enum value",  # flatc cannot print NONE in a vector
     ("none_fake", "flatc"): "unknown enum value",
@@ -59,8 +61,9 @@ for producer, cases in produced.items():
         for reader in ("flatc", "ts", "swift"):
             got = load(f"{producer}_{case}", reader)
             if (case, reader) in refused:
-                ok = refused[case, reader] in got.get("error", "")
-                note = f"refused: {refused[case, reader]}"
+                want, error = refused[case, reader], got.get("error", "")
+                ok = error == want if reader == "swift" else want in error
+                note = f"refused: {want}"
             elif case in models:
                 ok, note = got == models[case], "equal"
             else:

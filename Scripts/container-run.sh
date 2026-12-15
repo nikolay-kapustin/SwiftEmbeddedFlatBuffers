@@ -72,6 +72,7 @@ case "$profile" in
     run_tools
     run_host
     run_interop
+    run_union_ts
     run_embedded
     run_probe wasm
     run_probe cortex-m0

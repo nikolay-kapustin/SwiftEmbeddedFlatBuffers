@@ -120,7 +120,7 @@ func checkTelemetry(_ t: TableReader) throws {
     let expected: [(UInt32, Float64, [UInt8]?)] = [(1, 20.5, Array("t".utf8)), (2, 0, nil), (3, 1e300, [])]
     for (i, e) in expected.enumerated() {
         let r = Reading(try readings.table(at: i))
-        let label = try optionalBytes(try r.label())
+        let label = try optionalBytes(r.label())
         try expect(try r.sensor() == e.0 && r.value() == e.1 && label == e.2, "reading \(i)")
     }
     let device = try f.device()
@@ -238,7 +238,7 @@ func encodeEnvelopeV2(_ b: inout FlatBufferBuilder<32>) throws(FlatBufferError) 
 /// `(tag, seq, note)` of a present message.
 func message(_ u: borrowing UnionReader) throws -> (UInt8, UInt32, [UInt8]?) {
     let t = try u.table()
-    let note = u.tag == 2 ? try optionalBytes(try t.string(slot: 1)) : nil
+    let note = u.tag == 2 ? try optionalBytes(t.string(slot: 1)) : nil
     return (u.tag, try t.uint32(slot: 0), note)
 }
 
@@ -339,7 +339,7 @@ func text(_ s: String) -> [Int64] { Array(s.utf8).map(Int64.init) }
 
 // MARK: - Cases
 
-func verified<S: VerificationSchema>(
+func verified<S: VerificationSchema & SendableMetatype>(
     _: S.Type, root: Int = 0, _ id: FileIdentifier
 ) -> @Sendable (Span<UInt8>) throws(FlatBufferError) -> VerificationSummary {
     { bytes throws(FlatBufferError) in

@@ -6,12 +6,12 @@
 #   sh Scripts/podman-test.sh fixtures   # regenerate flatc fixtures into artifacts/fixtures/
 #   sh Scripts/podman-test.sh host       # Linux debug/release `swift test`
 #   sh Scripts/podman-test.sh interop    # FixtureTool <-> flatc for every fixture
+#   sh Scripts/podman-test.sh union-ts   # union vectors: core <-> flatc <-> TypeScript
 #   sh Scripts/podman-test.sh embedded   # 3 triples, -no-allocations, lifetime checks
 #   sh Scripts/podman-test.sh wasm       # probe in Node.js
 #   sh Scripts/podman-test.sh cortex-m0  # probe in qemu-system-arm -M microbit
 #   sh Scripts/podman-test.sh rv32       # probe in qemu-system-riscv32 -M virt
 #   sh Scripts/podman-test.sh all        # everything above (image must exist)
-#   sh Scripts/podman-test.sh union-ts   # union vectors: core <-> flatc <-> TypeScript (joins `all` in stage 6)
 #
 # Tests run with --network=none, read-only sources, no privileges, and write
 # only to artifacts/<profile>/. The per-run volume is removed on any exit.

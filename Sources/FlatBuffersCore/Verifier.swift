@@ -207,7 +207,7 @@ struct VerificationFrame: BitwiseCopyable {
 ///
 /// ```swift
 /// let summary = try FlatBufferVerifier<TelemetrySchema, 8>.verifyRoot(
-///     bytes, rootType: TelemetrySchema.telemetry, identifier: telemetryID,
+///     bytes, rootType: TelemetrySchema.frame, identifier: telemetryIdentifier,
 ///     limits: VerificationLimits(maxDepth: 8, maxObjects: 256, maxBytes: 4096))
 /// ```
 public enum FlatBufferVerifier<Schema: VerificationSchema, let D: Int> {

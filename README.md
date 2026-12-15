@@ -204,18 +204,17 @@ POSIX shell and a running Podman. From a clean clone:
 
 ```sh
 sh Scripts/podman-test.sh image      # build localhost/flatbuffers-embedded:dev
-sh Scripts/podman-test.sh all        # everything below, except union-ts
+sh Scripts/podman-test.sh all        # everything below
 sh Scripts/podman-test.sh fixtures   # regenerate flatc fixtures into artifacts/fixtures/
 sh Scripts/podman-test.sh host       # swift test, debug and release (Linux)
 sh Scripts/podman-test.sh interop    # Swift builder <-> flatc for every fixture
+sh Scripts/podman-test.sh union-ts   # union vectors: core <-> flatc <-> TypeScript
 sh Scripts/podman-test.sh embedded   # armv6m / riscv32 / wasm32 with -no-allocations,
                                      # plus lifetime compile checks
 sh Scripts/podman-test.sh wasm       # smoke probe in Node.js
 sh Scripts/podman-test.sh cortex-m0  # smoke probe in qemu-system-arm -M microbit,
                                      # with the peak stack of each probe
 sh Scripts/podman-test.sh rv32       # smoke probe in qemu-system-riscv32 -M virt, same
-sh Scripts/podman-test.sh union-ts   # union vectors with TypeScript and flatc
-                                     # (separate; joins `all` in stage 6)
 ```
 
 Tests run with `--network=none`, with the sources mounted read-only and no
