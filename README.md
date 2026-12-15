@@ -248,6 +248,7 @@ iteration.
 | `Integration/Schema/`, `Interop/fixtures/` | Reference schemas, JSON inputs and the `flatc` binaries built from them. `Scripts/generate-fixtures.sh` regenerates them in Podman, and the `host` profile checks that they are reproducible. `TelemetryBindings.swift` is the hand-written, generator-shaped binding of `Telemetry.fbs` (module `TelemetryBindings`). |
 | `Integration/CompileChecks/` | Positive and negative compile checks for lifetimes, exclusivity and typed offsets. |
 | `Integration/Host/` | `FixtureTool`: host utility that builds and checks the fixtures through the public API, for the exchange with `flatc` (`Scripts/test-interop.sh`). |
+| `Integration/Corpus/` | Corrupted-message corpus: 15735 damaged copies of `flatc` messages, verified and read in the host tests and in every image; all outcomes must match the host. |
 | `Integration/UnionVectorTS/` | Union vector exchange between the core, `flatc` and TypeScript (generated accessors and npm `flatbuffers`). |
 | `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU, Node.js and the ESP32-C6 board. |
 | `Containers/` | Build image recipe and the toolchain lock. |

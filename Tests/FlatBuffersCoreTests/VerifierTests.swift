@@ -285,8 +285,12 @@ struct VerifierBudgetTests {
         ] {
             #expect(failure(verifyTelemetry(Fixtures.telemetryMinimal, limits: limits)) == .verificationLimit)
         }
-        let huge = VerificationLimits(maxDepth: .max, maxObjects: .max, maxBytes: .max)
-        #expect(failure(verifyTelemetry(Fixtures.telemetryMinimal, limits: huge)) == nil)
+        // Never both work budgets unlimited: a walk that stopped advancing
+        // must fail here, not hang the suite.
+        for huge in [VerificationLimits(maxDepth: .max, maxObjects: .max, maxBytes: 4096),
+                     VerificationLimits(maxDepth: .max, maxObjects: 64, maxBytes: .max)] {
+            #expect(failure(verifyTelemetry(Fixtures.telemetryMinimal, limits: huge)) == nil)
+        }
     }
 
     @Test("One frame is 20 bytes: the stack costs D × 20 on every target")

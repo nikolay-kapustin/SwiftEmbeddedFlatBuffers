@@ -29,9 +29,16 @@ let package = Package(
             sources: ["TelemetryBindings.swift"],
             swiftSettings: lifetimes
         ),
+        // Corrupted messages, shared by the host tests and the target images.
+        .target(
+            name: "MutationCorpus",
+            dependencies: ["FlatBuffersCore", "TelemetryBindings"],
+            path: "Integration/Corpus",
+            swiftSettings: lifetimes
+        ),
         .testTarget(
             name: "FlatBuffersCoreTests",
-            dependencies: ["FlatBuffersCore", "TelemetryBindings"],
+            dependencies: ["FlatBuffersCore", "TelemetryBindings", "MutationCorpus"],
             swiftSettings: lifetimes
         ),
     ],

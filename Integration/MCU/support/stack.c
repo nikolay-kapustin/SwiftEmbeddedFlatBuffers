@@ -12,6 +12,7 @@
 extern uint32_t fb_probe(uint32_t);
 extern uint32_t fb_probe_large_struct(uint32_t);
 extern uint32_t fb_probe_telemetry(uint32_t);
+extern uint32_t fb_corpus_main(void);  // corpus.c
 extern char __bss_end[];
 #if defined(FB_BOARD)
 extern void fb_platform_write(const char *);  // the board's console
@@ -96,5 +97,7 @@ uint32_t fb_main(void) {
     if (result != 42u) return result;
     result = fb_measure(fb_probe_large_struct, 41, "fb_probe_large_struct");
     if (result != 42u) return result;
-    return fb_measure(fb_probe_telemetry, 41, "fb_probe_telemetry");
+    result = fb_measure(fb_probe_telemetry, 41, "fb_probe_telemetry");
+    if (result != 42u) return result;
+    return fb_corpus_main();
 }

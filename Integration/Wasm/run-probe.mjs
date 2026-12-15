@@ -12,7 +12,8 @@ if (imports.length !== 0) {
   console.error('FAIL: unexpected imports');
   process.exit(1);
 }
-for (const required of ['memory:memory', 'function:fb_probe', 'function:fb_probe_large_struct', 'function:fb_probe_telemetry']) {
+for (const required of ['memory:memory', 'function:fb_probe', 'function:fb_probe_large_struct', 'function:fb_probe_telemetry',
+  'function:fb_corpus_case', 'function:fb_corpus_value']) {
   if (!exports.includes(required)) {
     console.error(`FAIL: missing export ${required}`);
     process.exit(1);
@@ -36,5 +37,17 @@ console.log(`fb_probe_telemetry(41) = ${telemetry}`);
 if (telemetry !== 42) {
   console.error(`FAIL: expected 42, got 0x${telemetry.toString(16)}`);
   process.exit(1);
+}
+// The corrupted-message corpus: 3 fixtures × 4 kinds of damage.
+for (let base = 0; base < 3; base++) {
+  for (let kind = 0; kind < 4; kind++) {
+    const ok = instance.exports.fb_corpus_case(base, kind) === 1;
+    const [mutants, accepted, violations, digest, expected] =
+      [0, 1, 2, 3, 4].map((i) => instance.exports.fb_corpus_value(i) >>> 0);
+    const hex = (v) => `0x${v.toString(16).padStart(8, '0')}`;
+    console.log(`corpus ${base}/${kind}: ${mutants} mutants, accepted ${accepted}, violations ${violations}, ` +
+      `digest ${hex(digest)} ${ok ? 'ok' : `MISMATCH, host ${hex(expected)}`}`);
+    if (!ok) process.exit(1);
+  }
 }
 console.log('PASS');

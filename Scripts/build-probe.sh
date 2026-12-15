@@ -41,13 +41,18 @@ common="-swift-version 6 -parse-as-library -enable-experimental-feature Embedded
 swiftc $common $extra_swift -target "$triple" -module-name TelemetryBindings -I "$core/modules" \
   -emit-module -emit-module-path "$dir/modules/TelemetryBindings.swiftmodule" \
   -c Integration/Schema/TelemetryBindings.swift -o "$dir/TelemetryBindings.o"
-probe_sources="Integration/Probe/Probe.swift Integration/Probe/TelemetryProbe.swift"
+# The corrupted-message corpus, the same module as in the host tests.
+# shellcheck disable=SC2086
+swiftc $common $extra_swift -target "$triple" -module-name MutationCorpus -I "$core/modules" -I "$dir/modules" \
+  -emit-module -emit-module-path "$dir/modules/MutationCorpus.swiftmodule" \
+  -c Integration/Corpus/MutationCorpus.swift -o "$dir/MutationCorpus.o"
+probe_sources="Integration/Probe/Probe.swift Integration/Probe/TelemetryProbe.swift Integration/Probe/CorpusProbe.swift"
 if [ "$target" = esp32c6 ]; then probe_sources="$probe_sources Integration/Probe/VerifyBench.swift"; fi
 # shellcheck disable=SC2086
 swiftc $common $extra_swift -target "$triple" -module-name Probe -I "$core/modules" -I "$dir/modules" \
   -c $probe_sources -o "$dir/Probe.o"
 
-objects="$dir/Probe.o $dir/TelemetryBindings.o $core/FlatBuffersCore.o $dir/runtime.o"
+objects="$dir/Probe.o $dir/TelemetryBindings.o $dir/MutationCorpus.o $dir/corpus.o $core/FlatBuffersCore.o $dir/runtime.o"
 # MCU images also link the stack meter (Integration/MCU/support/stack.c).
 mcu_objects="$objects $dir/stack.o"
 cflags="-Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Wall -Werror"
@@ -55,14 +60,19 @@ cflags="-Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Wal
 case "$target" in
   wasm)
     # shellcheck disable=SC2086
+    clang --target=wasm32-unknown-unknown $cflags -std=c23 -c Integration/MCU/support/corpus.c -o "$dir/corpus.o"
+    # shellcheck disable=SC2086
     clang --target=wasm32-unknown-unknown $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
-    wasm-ld --no-entry --export-memory --export=fb_probe --export=fb_probe_large_struct --export=fb_probe_telemetry --gc-sections \
+    wasm-ld --no-entry --export-memory --export=fb_probe --export=fb_probe_large_struct --export=fb_probe_telemetry \
+      --export=fb_corpus_case --export=fb_corpus_value --gc-sections \
       -Map="$dir/probe.map" -o "$dir/probe.wasm" $objects
     image=$dir/probe.wasm
     ;;
   cortex-m0)
     arm="--target=armv6m-none-eabi -mcpu=cortex-m0 -mthumb"
+    # shellcheck disable=SC2086
+    clang $arm $cflags -std=c23 -c Integration/MCU/support/corpus.c -o "$dir/corpus.o"
     # shellcheck disable=SC2086
     clang $arm $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
@@ -77,6 +87,8 @@ case "$target" in
   rv32)
     rv="--target=riscv32-unknown-elf -march=$RV32_MARCH -mabi=$RV32_MABI"
     # shellcheck disable=SC2086
+    clang $rv $cflags -std=c23 -c Integration/MCU/support/corpus.c -o "$dir/corpus.o"
+    # shellcheck disable=SC2086
     clang $rv $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
     clang $rv $cflags -c Integration/MCU/support/stack.c -o "$dir/stack.o"
@@ -89,6 +101,8 @@ case "$target" in
     ;;
   esp32c6)
     rv="--target=riscv32-unknown-elf -march=$RV32_MARCH -mabi=$RV32_MABI"
+    # shellcheck disable=SC2086
+    clang $rv $cflags -std=c23 -c Integration/MCU/support/corpus.c -o "$dir/corpus.o"
     # shellcheck disable=SC2086
     clang $rv $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
     # shellcheck disable=SC2086
@@ -188,7 +202,7 @@ assert reset & 1 == 1, "Reset handler without Thumb bit: " + hex(reset)
 print(f"vectors: SP=0x{sp:08x} Reset=0x{reset:08x} (Thumb)")
 PY
     llvm-objdump -d --triple=thumbv6m-none-eabi "$image" > "$dir/disasm.txt"
-    timeout 20 qemu-system-arm -M microbit -nographic -monitor none -serial none \
+    timeout 300 qemu-system-arm -M microbit -nographic -monitor none -serial none \
       -semihosting-config enable=on,target=native -kernel "$image" > "$dir/run.log" 2>&1 \
       && status=0 || status=$?
     cat "$dir/run.log"
@@ -203,7 +217,7 @@ PY
       echo "rv32: .riscv.attributes missing or without an arch string"; exit 1
     fi
     llvm-objdump -d "$image" > "$dir/disasm.txt"
-    timeout 20 qemu-system-riscv32 -M virt -bios none -nographic -monitor none -serial stdio \
+    timeout 300 qemu-system-riscv32 -M virt -bios none -nographic -monitor none -serial stdio \
       -kernel "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?
     cat "$dir/run.log"
     if [ "$status" -ne 0 ]; then echo "rv32: FAIL (qemu exit $status)"; exit 1; fi
