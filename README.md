@@ -215,6 +215,16 @@ sh Scripts/podman-test.sh wasm       # smoke probe in Node.js
 sh Scripts/podman-test.sh cortex-m0  # smoke probe in qemu-system-arm -M microbit,
                                      # with the peak stack of each probe
 sh Scripts/podman-test.sh rv32       # smoke probe in qemu-system-riscv32 -M virt, same
+sh Scripts/podman-test.sh esp32c6    # RAM image for an ESP32-C6 board, build and audit only
+```
+
+The same probes run on a real ESP32-C6 from RAM; its flash is never
+written, and a reset starts the firmware that was there. The loader needs
+only the system Python 3 on the host:
+
+```sh
+sh Scripts/podman-test.sh esp32c6
+python3 -I Scripts/esp32c6-run.py /dev/cu.usbmodemXXXX   # the port must be free
 ```
 
 Tests run with `--network=none`, with the sources mounted read-only and no
@@ -239,7 +249,7 @@ iteration.
 | `Integration/CompileChecks/` | Positive and negative compile checks for lifetimes, exclusivity and typed offsets. |
 | `Integration/Host/` | `FixtureTool`: host utility that builds and checks the fixtures through the public API, for the exchange with `flatc` (`Scripts/test-interop.sh`). |
 | `Integration/UnionVectorTS/` | Union vector exchange between the core, `flatc` and TypeScript (generated accessors and npm `flatbuffers`). |
-| `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU and Node.js. |
+| `Integration/Probe/`, `Integration/MCU/`, `Integration/Wasm/` | Smoke images for QEMU, Node.js and the ESP32-C6 board. |
 | `Containers/` | Build image recipe and the toolchain lock. |
 | `Scripts/` | Podman runner, embedded build, compile checks and probes. |
 

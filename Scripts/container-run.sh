@@ -5,9 +5,9 @@
 # local settings or secrets) and runs the requested profile.
 set -eu
 
-profile=${1:?usage: container-run.sh tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|union-ts|all}
+profile=${1:?usage: container-run.sh tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|esp32c6|union-ts|all}
 case "$profile" in
-  tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|union-ts|all) ;;
+  tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|esp32c6|union-ts|all) ;;
   *) echo "unknown profile: $profile" >&2; exit 2 ;;
 esac
 
@@ -64,7 +64,7 @@ case "$profile" in
   host) run_host ;;
   interop) run_interop ;;
   embedded) run_embedded ;;
-  wasm|cortex-m0|rv32) run_probe "$profile" ;;
+  wasm|cortex-m0|rv32|esp32c6) run_probe "$profile" ;;
   union-ts) run_union_ts ;;
   tools) run_tools ;;
   fixtures) sh Scripts/generate-fixtures.sh write "$out" ;;
@@ -77,6 +77,7 @@ case "$profile" in
     run_probe wasm
     run_probe cortex-m0
     run_probe rv32
+    run_probe esp32c6
     ;;
   *) echo "unknown profile: $profile" >&2; exit 2 ;;
 esac

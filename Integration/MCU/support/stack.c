@@ -2,7 +2,8 @@
 // (Cortex-M0, RV32). The free RAM between the end of .bss and the current
 // stack pointer is painted with a pattern, the entry point runs, and the
 // lowest overwritten word gives the peak depth. The result is printed
-// (semihosting on Cortex-M0, the virt UART on RV32) as
+// (semihosting on Cortex-M0, the virt UART on RV32, the board's console
+// with FB_BOARD) as
 //   stack <name>: <bytes> bytes
 // Called from the startup code instead of fb_probe; returns 42 on success.
 
@@ -12,6 +13,9 @@ extern uint32_t fb_probe(uint32_t);
 extern uint32_t fb_probe_large_struct(uint32_t);
 extern uint32_t fb_probe_telemetry(uint32_t);
 extern char __bss_end[];
+#if defined(FB_BOARD)
+extern void fb_platform_write(const char *);  // the board's console
+#endif
 
 #define FB_PATTERN 0xA5A5A5A5u
 #define FB_MARGIN 64u  // bytes kept below the measuring frame
@@ -28,8 +32,10 @@ static uintptr_t current_sp(void) {
     return sp;
 }
 
-static void put_text(const char *s) {
-#if defined(__ARM_EABI__)
+void fb_put_text(const char *s) {
+#if defined(FB_BOARD)
+    fb_platform_write(s);
+#elif defined(__ARM_EABI__)
     // ARM semihosting SYS_WRITE0: r0 = 0x04, r1 = NUL-terminated string.
     register uint32_t r0 __asm__("r0") = 0x04;
     register const char *r1 __asm__("r1") = s;
@@ -42,7 +48,7 @@ static void put_text(const char *s) {
 }
 
 // Decimal without division: ARMv6-M has no divide instruction.
-static void put_number(uint32_t value) {
+void fb_put_number(uint32_t value) {
     static const uint32_t powers[] = {
         1000000000u, 100000000u, 10000000u, 1000000u, 100000u,
         10000u, 1000u, 100u, 10u, 1u};
@@ -57,11 +63,11 @@ static void put_number(uint32_t value) {
         if (digit != '0' || length > 0 || powers[i] == 1u) text[length++] = digit;
     }
     text[length] = 0;
-    put_text(text);
+    fb_put_text(text);
 }
 
 // Never inlined: its own frame stays above the painted region.
-__attribute__((noinline)) static uint32_t measure(
+__attribute__((noinline)) uint32_t fb_measure(
     uint32_t (*entry)(uint32_t), uint32_t argument, const char *name) {
     uintptr_t top = (current_sp() - FB_MARGIN) & ~(uintptr_t)3u;
     uintptr_t bottom = ((uintptr_t)__bss_end + 3u) & ~(uintptr_t)3u;
@@ -72,23 +78,23 @@ __attribute__((noinline)) static uint32_t measure(
     volatile uint32_t *p = (volatile uint32_t *)bottom;
     while ((uintptr_t)p < top && *p == FB_PATTERN) ++p;
     if ((uintptr_t)p == bottom) {
-        put_text("stack ");
-        put_text(name);
-        put_text(": overflow of the painted region\n");
+        fb_put_text("stack ");
+        fb_put_text(name);
+        fb_put_text(": overflow of the painted region\n");
         return 0;
     }
-    put_text("stack ");
-    put_text(name);
-    put_text(": ");
-    put_number((uint32_t)(top + FB_MARGIN - (uintptr_t)p));
-    put_text(" bytes\n");
+    fb_put_text("stack ");
+    fb_put_text(name);
+    fb_put_text(": ");
+    fb_put_number((uint32_t)(top + FB_MARGIN - (uintptr_t)p));
+    fb_put_text(" bytes\n");
     return result;
 }
 
 uint32_t fb_main(void) {
-    uint32_t result = measure(fb_probe, 41, "fb_probe");
+    uint32_t result = fb_measure(fb_probe, 41, "fb_probe");
     if (result != 42u) return result;
-    result = measure(fb_probe_large_struct, 41, "fb_probe_large_struct");
+    result = fb_measure(fb_probe_large_struct, 41, "fb_probe_large_struct");
     if (result != 42u) return result;
-    return measure(fb_probe_telemetry, 41, "fb_probe_telemetry");
+    return fb_measure(fb_probe_telemetry, 41, "fb_probe_telemetry");
 }

@@ -1,23 +1,25 @@
 #!/bin/sh
 # Builds and runs the stage-1 smoke probe for one target inside the build
-# image: wasm | cortex-m0 | rv32. Links the separately compiled embedded core
+# image: wasm | cortex-m0 | rv32 | esp32c6. Links the separately compiled embedded core
 # with a client module, audits the final image (no undefined symbols, no
-# allocator) and runs it (Node.js or QEMU) with a time limit.
+# allocator) and runs it (Node.js or QEMU) with a time limit. The esp32c6
+# image is only built and audited here: Scripts/esp32c6-run.py loads it into
+# the RAM of a real board.
 # Output: .build/probe/<target>/ (ELF/wasm, link map, nm, logs).
 set -eu
 
-target=${1:?usage: build-probe.sh wasm|cortex-m0|rv32}
+target=${1:?usage: build-probe.sh wasm|cortex-m0|rv32|esp32c6}
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
 
 case "$target" in
   wasm) triple=wasm32-unknown-none-wasm ;;
   cortex-m0) triple=armv6m-none-none-eabi ;;
-  rv32) triple=riscv32-none-none-eabi ;;
+  rv32|esp32c6) triple=riscv32-none-none-eabi ;;
   *) echo "unknown probe target: $target" >&2; exit 2 ;;
 esac
 
-# RV32 configuration for QEMU virt until the real board is chosen.
+# RV32 configuration, the same for QEMU virt and the ESP32-C6 (RV32IMAC).
 RV32_MARCH=${RV32_MARCH:-rv32imac_zicsr}
 RV32_MABI=${RV32_MABI:-ilp32}
 
@@ -26,7 +28,7 @@ rm -rf "$dir"
 mkdir -p "$dir/modules"
 
 extra_swift=""
-if [ "$target" = rv32 ]; then
+if [ "$triple" = riscv32-none-none-eabi ]; then
   extra_swift="-Xcc -march=$RV32_MARCH -Xcc -mabi=$RV32_MABI"
 fi
 export EMBEDDED_EXTRA_FLAGS="$extra_swift"
@@ -39,9 +41,11 @@ common="-swift-version 6 -parse-as-library -enable-experimental-feature Embedded
 swiftc $common $extra_swift -target "$triple" -module-name TelemetryBindings -I "$core/modules" \
   -emit-module -emit-module-path "$dir/modules/TelemetryBindings.swiftmodule" \
   -c Integration/Schema/TelemetryBindings.swift -o "$dir/TelemetryBindings.o"
+probe_sources="Integration/Probe/Probe.swift Integration/Probe/TelemetryProbe.swift"
+if [ "$target" = esp32c6 ]; then probe_sources="$probe_sources Integration/Probe/VerifyBench.swift"; fi
 # shellcheck disable=SC2086
 swiftc $common $extra_swift -target "$triple" -module-name Probe -I "$core/modules" -I "$dir/modules" \
-  -c Integration/Probe/Probe.swift Integration/Probe/TelemetryProbe.swift -o "$dir/Probe.o"
+  -c $probe_sources -o "$dir/Probe.o"
 
 objects="$dir/Probe.o $dir/TelemetryBindings.o $core/FlatBuffersCore.o $dir/runtime.o"
 # MCU images also link the stack meter (Integration/MCU/support/stack.c).
@@ -83,6 +87,21 @@ case "$target" in
       -o "$dir/probe.elf" "$dir/startup.o" $mcu_objects
     image=$dir/probe.elf
     ;;
+  esp32c6)
+    rv="--target=riscv32-unknown-elf -march=$RV32_MARCH -mabi=$RV32_MABI"
+    # shellcheck disable=SC2086
+    clang $rv $cflags -c Integration/MCU/support/runtime.c -o "$dir/runtime.o"
+    # shellcheck disable=SC2086
+    clang $rv $cflags -DFB_BOARD -c Integration/MCU/support/stack.c -o "$dir/stack.o"
+    # shellcheck disable=SC2086
+    clang $rv $cflags -c Integration/MCU/esp32c6/board.c -o "$dir/board.o"
+    # shellcheck disable=SC2086
+    clang $rv -c Integration/MCU/esp32c6/startup.S -o "$dir/startup.o"
+    # shellcheck disable=SC2086
+    ld.lld -T Integration/MCU/esp32c6/link.ld --gc-sections -Map="$dir/probe.map" \
+      -o "$dir/probe.elf" "$dir/startup.o" "$dir/board.o" $mcu_objects
+    image=$dir/probe.elf
+    ;;
 esac
 
 # --- Audit of the final image -------------------------------------------
@@ -121,7 +140,8 @@ if [ "$target" != wasm ]; then
 import sys
 lines = open(sys.argv[1]).read().splitlines()
 bss_end = int(sys.argv[2], 16)
-ram = (0x20000000, 0x20004000) if sys.argv[3] == "cortex-m0" else (0x80000000, 0x80020000)
+ram = {"cortex-m0": (0x20000000, 0x20004000), "rv32": (0x80000000, 0x80020000),
+       "esp32c6": (0x40800000, 0x40820000)}[sys.argv[3]]
 bad = []
 for line in lines:
     parts = line.split()
@@ -189,5 +209,9 @@ PY
     if [ "$status" -ne 0 ]; then echo "rv32: FAIL (qemu exit $status)"; exit 1; fi
     echo "rv32: PASS (fb_probe(41) == 42, test finisher 0x5555)"
     require_stack_report
+    ;;
+  esp32c6)
+    llvm-objdump -d "$image" > "$dir/disasm.txt"
+    echo "esp32c6: built, not run (no board in the container)"
     ;;
 esac

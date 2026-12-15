@@ -11,16 +11,17 @@
 #   sh Scripts/podman-test.sh wasm       # probe in Node.js
 #   sh Scripts/podman-test.sh cortex-m0  # probe in qemu-system-arm -M microbit
 #   sh Scripts/podman-test.sh rv32       # probe in qemu-system-riscv32 -M virt
+#   sh Scripts/podman-test.sh esp32c6    # board image, built and audited only (see Scripts/esp32c6-run.py)
 #   sh Scripts/podman-test.sh all        # everything above (image must exist)
 #
 # Tests run with --network=none, read-only sources, no privileges, and write
 # only to artifacts/<profile>/. The per-run volume is removed on any exit.
 set -eu
 
-profile=${1:?usage: podman-test.sh image|tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|union-ts|all}
+profile=${1:?usage: podman-test.sh image|tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|esp32c6|union-ts|all}
 # Whitelist before any file operation: the name becomes a path below.
 case "$profile" in
-  image|tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|union-ts|all) ;;
+  image|tools|fixtures|host|interop|embedded|wasm|cortex-m0|rv32|esp32c6|union-ts|all) ;;
   *) echo "unknown profile: $profile" >&2; exit 2 ;;
 esac
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
