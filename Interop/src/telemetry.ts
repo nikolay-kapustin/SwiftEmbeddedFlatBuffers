@@ -13,7 +13,7 @@ import { Mode } from '../generated/telemetry/mode.js';
 import { Reading } from '../generated/telemetry/reading.js';
 import { Stamp } from '../generated/telemetry/stamp.js';
 import { Vec3 } from '../generated/telemetry/vec3.js';
-import { bytes, compare, I64_MIN, list, U64_MAX, utf8, type Writer } from './common.js';
+import { bytes, compare, float, I64_MIN, list, negativeZero, U64_MAX, utf8, type Float, type Writer } from './common.js';
 
 export const messages = ['telemetry', 'telemetry_minimal'] as const;
 export type Message = (typeof messages)[number];
@@ -99,7 +99,8 @@ const vec = (v: Vec3 | null) => (v === null ? null : [v.x(), v.y(), v.z()]);
 const BYTES = flatbuffers.Encoding.UTF8_BYTES;
 
 function readingModel(r: Reading) {
-  return { sensor: r.sensor(), value: r.value(), label: bytes(r.label(BYTES)) };
+  const written = r.bb!.__offset(r.bb_pos, 6) !== 0;
+  return { sensor: r.sensor(), value: float(written, r.value()), label: bytes(r.label(BYTES)) };
 }
 
 function deviceModel(d: Device | null): object | null {
@@ -129,7 +130,7 @@ export function model(data: Uint8Array) {
   const c = f.calibration();
   return {
     b: f.b(), i8: f.i8(), u8: f.u8(), i16: f.i16(), u16: f.u16(), i32: f.i32(), u32: f.u32(),
-    i64: f.i64(), u64: f.u64(), f32: f.f32(), f64: f.f64(),
+    i64: f.i64(), u64: f.u64(), f32: float(has(9), f.f32()), f64: float(has(10), f.f64()),
     mode: f.mode(), limit: f.limit(), battery: f.battery(),
     stamp: s === null ? null : { seconds: s.seconds(), nanos: s.nanos() },
     position: vec(f.position()),
@@ -144,25 +145,24 @@ export function model(data: Uint8Array) {
   };
 }
 
-/** `negativeZero`: false for a writer that drops −0.0 as equal to 0 (flatc, JS). */
-function expected(message: Message, negativeZero: boolean): ReturnType<typeof model> {
-  const zero = negativeZero ? -0 : 0;
+/** `f32` and `value`: the two −0.0 of the telemetry message. */
+function expected(message: Message, f32: Float, value: Float): ReturnType<typeof model> {
   if (message === 'telemetry_minimal') {
     return {
-      b: false, i8: 0, u8: 0, i16: 0, u16: 0, i32: 0, u32: 0, i64: 0n, u64: 0n, f32: 0, f64: 0,
+      b: false, i8: 0, u8: 0, i16: 0, u16: 0, i32: 0, u32: 0, i64: 0n, u64: 0n, f32: 'default', f64: 'default',
       mode: Mode.Active, limit: 100, battery: null, stamp: null, position: null, name: null,
       tags: null, samples: null, path: null, readings: null,
       device: { name: [], serial: 0n, parent: null },
-      event: { type: 'Reading', sensor: 7, value: 0, label: null }, calibration: null,
+      event: { type: 'Reading', sensor: 7, value: 'default', label: null }, calibration: null,
     };
   }
   return {
     b: true, i8: -128, u8: 255, i16: -32768, u16: 65535, i32: -2147483648, u32: 4294967295,
-    i64: I64_MIN, u64: U64_MAX, f32: zero, f64: 1.5, mode: Mode.Fault, limit: 0, battery: 0,
+    i64: I64_MIN, u64: U64_MAX, f32, f64: 1.5, mode: Mode.Fault, limit: 0, battery: 0,
     stamp: { seconds: 9007199254740993n, nanos: 999999999 }, position: [1, -2.5, 0.125],
     name: utf8('probe-α'), tags: [[], [0x61, 0, 0x62], utf8('日本')], samples: [-32768, 0, 32767],
     path: [[0, 0, 0], [-1, 1, 3.5]],
-    readings: [{ sensor: 1, value: 20.5, label: utf8('t') }, { sensor: 2, value: zero, label: null },
+    readings: [{ sensor: 1, value: 20.5, label: utf8('t') }, { sensor: 2, value, label: null },
                { sensor: 3, value: 1e300, label: [] }],
     device: { name: utf8('gw'), serial: 42n, parent: { name: utf8('root'), serial: 1n, parent: null } },
     event: { type: 'Alarm', code: 503, message: utf8('overheat') },
@@ -172,5 +172,8 @@ function expected(message: Message, negativeZero: boolean): ReturnType<typeof mo
 
 /** Reads `data` with the official code and compares every value. */
 export function check(message: Message, data: Uint8Array, writer: Writer): void {
-  compare(`${message} from ${writer}`, data, model, expected(message, writer === 'swift'));
+  const seen = model(new Uint8Array(data));
+  const want = expected(message, negativeZero(seen.f32, writer),
+    negativeZero(seen.readings?.[1]?.value ?? 'default', writer));
+  compare(`${message} from ${writer}`, data, model, want);
 }

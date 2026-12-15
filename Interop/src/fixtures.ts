@@ -1,5 +1,5 @@
 // The official side for the smaller schemas: Sample, Fields, Item V1/V2,
-// Collections and Envelope V1/V2. Expected values are those of the JSON files
+// Collections, Envelope V1/V2 and UnionVector. Expected values are those of the JSON files
 // in Interop/fixtures, written out here independently of Swift.
 import * as assert from 'node:assert/strict';
 import * as flatbuffers from 'flatbuffers';
@@ -21,7 +21,13 @@ import { Fields } from '../generated/Fields/fixtures/fields.js';
 import { Item as ItemV1 } from '../generated/ItemV1/evolution/item.js';
 import { Item as ItemV2 } from '../generated/ItemV2/evolution/item.js';
 import { Sample } from '../generated/Sample/sample.js';
-import { bytes, compare, I64_MIN, list, U64_MAX, utf8, type MessageCase, type Writer } from './common.js';
+import { Label } from '../generated/UnionVector/uv/label.js';
+import { Point } from '../generated/UnionVector/uv/point.js';
+import { Scene } from '../generated/UnionVector/uv/scene.js';
+import { Shape } from '../generated/UnionVector/uv/shape.js';
+import {
+  bytes, compare, float, I64_MIN, list, negativeZero, U64_MAX, utf8, type Float, type MessageCase,
+} from './common.js';
 
 const BYTES = flatbuffers.Encoding.UTF8_BYTES;
 
@@ -74,21 +80,22 @@ const fieldsRoot: Root<Fields> = {
 
 interface FieldsModel {
   b: boolean; i8: number; u8: number; i16: number; u16: number; i32: number; u32: number;
-  i64: bigint; u64: bigint; f32: number; f64: number; seven: number; maybe: number | null;
+  i64: bigint; u64: bigint; f32: Float; f64: Float; seven: number; maybe: number | null;
   child: FieldsModel | null; other: FieldsModel | null;
 }
 
 function fieldsModel(f: Fields | null): FieldsModel | null {
   if (f === null) return null;
+  const has = (slot: number) => f.bb!.__offset(f.bb_pos, 4 + 2 * slot) !== 0;
   return {
     b: f.b(), i8: f.i8(), u8: f.u8(), i16: f.i16(), u16: f.u16(), i32: f.i32(), u32: f.u32(),
-    i64: f.i64(), u64: f.u64(), f32: f.f32(), f64: f.f64(), seven: f.seven(), maybe: f.maybe(),
+    i64: f.i64(), u64: f.u64(), f32: float(has(9), f.f32()), f64: float(has(10), f.f64()), seven: f.seven(), maybe: f.maybe(),
     child: fieldsModel(f.child()), other: fieldsModel(f.other()),
   };
 }
 
 const noFields: FieldsModel = {
-  b: false, i8: 0, u8: 0, i16: 0, u16: 0, i32: 0, u32: 0, i64: 0n, u64: 0n, f32: 0, f64: 0,
+  b: false, i8: 0, u8: 0, i16: 0, u16: 0, i32: 0, u32: 0, i64: 0n, u64: 0n, f32: 'default', f64: 'default',
   seven: 7, maybe: null, child: null, other: null,
 };
 
@@ -123,9 +130,11 @@ const fieldsValues: MessageCase = {
   },
   check(data, writer) {
     const small = { ...noFields, i32: 42 };
+    const seen = open(new Uint8Array(data), fieldsRoot, false);
+    const f64 = float(seen.bb!.__offset(seen.bb_pos, 24) !== 0, seen.f64());
     compare<FieldsModel | null>('fields_values', data, (d) => fieldsModel(open(d, fieldsRoot, false)), {
       b: true, i8: -128, u8: 255, i16: -32768, u16: 42, i32: -2147483648, u32: 4294967295,
-      i64: I64_MIN, u64: U64_MAX, f32: 24.5, f64: writer === 'swift' ? -0 : 0, seven: 7, maybe: 0,
+      i64: I64_MIN, u64: U64_MAX, f32: 24.5, f64: negativeZero(f64, writer), seven: 7, maybe: 0,
       child: small, other: small,
     });
   },
@@ -432,6 +441,68 @@ const envelopeV2: MessageCase = {
   },
 };
 
+// MARK: UnionVector.fbs
+
+const sceneRoot: Root<Scene> = {
+  getRoot: (bb) => Scene.getRootAsScene(bb),
+  getPrefixed: (bb) => Scene.getSizePrefixedRootAsScene(bb),
+  hasIdentifier: (bb) => Scene.bufferHasIdentifier(bb),
+};
+
+type ShapeModel = { x: number; y: number } | { text: number[] | null } | null;
+interface SceneModel { id: number; shapes: ShapeModel[] | null; single: ShapeModel }
+
+function sceneModel(s: Scene): SceneModel {
+  const one = (tag: number, at: <T extends Point | Label>(obj: T) => T): ShapeModel => {
+    if (tag === Shape.NONE) return null;
+    if (tag === Shape.Point) {
+      const p = at(new Point());
+      return { x: p.x(), y: p.y() };
+    }
+    assert.equal(tag, Shape.Label, 'shape tag');
+    return { text: bytes(at(new Label()).text(BYTES)) };
+  };
+  const has = (slot: number) => s.bb!.__offset(s.bb_pos, 4 + 2 * slot) !== 0;
+  assert.equal(has(0), has(1), 'both vectors or none');
+  assert.equal(s.shapesTypeLength(), s.shapesLength(), 'parallel vectors');
+  return {
+    id: s.id(),
+    shapes: list(has(1), s.shapesLength(), (i) => one(s.shapesType(i)!, (obj) => s.shapes(i, obj))),
+    single: one(s.singleType(), (obj) => s.single(obj)),
+  };
+}
+
+function scene(want: SceneModel): MessageCase {
+  return {
+    build() {
+      const b = new flatbuffers.Builder(64);
+      const add = (shape: ShapeModel): [Shape, number] => {
+        if (shape === null) return [Shape.NONE, 0];
+        if ('x' in shape) return [Shape.Point, Point.createPoint(b, shape.x, shape.y)];
+        const text = b.createString(new Uint8Array(shape.text!));
+        return [Shape.Label, Label.createLabel(b, text)];
+      };
+      const shapes = want.shapes?.map(add);
+      const types = shapes && Scene.createShapesTypeVector(b, shapes.map(([tag]) => tag));
+      const values = shapes && Scene.createShapesVector(b, shapes.map(([, offset]) => offset));
+      const [singleType, single] = add(want.single);
+      Scene.startScene(b);
+      if (types !== undefined && values !== undefined) {
+        Scene.addShapesType(b, types);
+        Scene.addShapes(b, values);
+      }
+      Scene.addSingleType(b, singleType);
+      Scene.addSingle(b, single);
+      Scene.addId(b, want.id);
+      Scene.finishSceneBuffer(b, Scene.endScene(b));
+      return b.asUint8Array();
+    },
+    check(data) {
+      compare('union_vector', data, (d) => sceneModel(open(d, sceneRoot, false)), want);
+    },
+  };
+}
+
 export const fixtureCases: Record<string, MessageCase> = {
   sample: sample(false),
   sample_prefixed: sample(true),
@@ -443,4 +514,11 @@ export const fixtureCases: Record<string, MessageCase> = {
   collections_prefixed: collections(true),
   envelope_v1: envelopeV1,
   envelope_v2: envelopeV2,
+  union_vector_empty: scene({ id: 1, shapes: [], single: null }),
+  union_vector_mixed: scene({
+    id: 2,
+    shapes: [{ x: 1, y: -2 }, { text: utf8('alpha') }, { x: 2147483647, y: -2147483648 }, { text: [] }],
+    single: { text: utf8('one') },
+  }),
+  union_vector_absent: scene({ id: 5, shapes: null, single: null }),
 };

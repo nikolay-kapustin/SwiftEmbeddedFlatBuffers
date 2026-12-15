@@ -4,14 +4,7 @@
 //   node dist/src/reference.js check MESSAGE IN.bin swift|official
 //   node dist/src/reference.js list
 import { readFileSync, writeFileSync } from 'node:fs';
-import type { MessageCase } from './common.js';
-import { fixtureCases } from './fixtures.js';
-import { build, check, messages } from './telemetry.js';
-
-const cases: Record<string, MessageCase> = { ...fixtureCases };
-for (const message of messages) {
-  cases[message] = { build: () => build(message), check: (data, writer) => check(message, data, writer) };
-}
+import { cases } from './cases.js';
 
 const [command, name, path, writer] = process.argv.slice(2);
 if (command === 'list') {

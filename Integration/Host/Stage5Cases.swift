@@ -1,13 +1,13 @@
 // Stage 5 interop cases of FixtureTool: Telemetry.fbs through its
 // generator-style bindings, union evolution (Evolution/Envelope*.fbs) and
-// union vectors (UnionVector.fbs). Every `check` also runs the full
-// verifier with the case's schema.
+// union vectors (UnionVector.fbs).
 
+import FixtureSchemas
 import FlatBuffersCore
 import TelemetryBindings
 
-let envelopeID = FileIdentifier(0x45, 0x4E, 0x56, 0x4C) // "ENVL"
-let unionVectorID = FileIdentifier(0x55, 0x56, 0x45, 0x43) // "UVEC"
+let envelopeID = Fixture.envelopeV1.identifier
+let unionVectorID = Fixture.unionVectorMixed.identifier
 
 /// Generous budgets for the fixtures; the tests exercise the limits.
 let fixtureLimits = VerificationLimits(maxDepth: 8, maxObjects: 256, maxBytes: 1 << 16)
@@ -96,8 +96,8 @@ func checkTelemetry(_ t: TableReader) throws {
     try expect(try f.i16() == .min && f.u16() == .max, "16-bit")
     try expect(try f.i32() == .min && f.u32() == .max, "32-bit")
     try expect(try f.i64() == .min && f.u64() == .max, "64-bit")
-    // flatc drops -0.0 of f32 (equal to the default); Swift keeps the sign.
-    try expect(try f.f32() == 0 && f.f64() == 1.5, "floats")
+    try expect(try isNegativeZero(f.table, slot: 9, f.f32().bitPattern, 0x8000_0000), "f32 != -0.0")
+    try expect(try f.f64() == 1.5, "f64")
     try expect(try f.mode() == .fault && f.limit() == 0 && f.battery() == 0, "mode, limit, battery")
     let stamp = try need(try f.stamp(), "stamp")
     try expect(try stamp.seconds() == 9_007_199_254_740_993 && stamp.nanos() == 999_999_999, "stamp")
@@ -121,7 +121,8 @@ func checkTelemetry(_ t: TableReader) throws {
     for (i, e) in expected.enumerated() {
         let r = Reading(try readings.table(at: i))
         let label = try optionalBytes(r.label())
-        try expect(try r.sensor() == e.0 && r.value() == e.1 && label == e.2, "reading \(i)")
+        try expect(try r.sensor() == e.0 && label == e.2, "reading \(i)")
+        try expect(try e.1 == 0 ? isNegativeZero(r.table, slot: 1, r.value().bitPattern, 0x8000_0000_0000_0000) : r.value() == e.1, "reading \(i)")
     }
     let device = try f.device()
     try expect(bytes(try device.name()) == Array("gw".utf8) && device.serial() == 42, "device")
@@ -172,29 +173,6 @@ enum PingKind: TableKind {}
 enum PongKind: TableKind {}
 enum EnvelopeKind: TableKind {}
 enum MessageUnion {}
-
-/// Both envelope versions: V1 knows tag 1 (Ping), V2 also tag 2 (Pong).
-enum EnvelopeSchema<let Version: Int>: VerificationSchema {
-    static func field(of type: Int, at index: Int) -> FieldRule? {
-        switch (type, index) {
-        case (0, 0): return .scalar(slot: 0, width: 1)
-        case (0, 1): return .union(typeSlot: 1, valueSlot: 2, union: 0)
-        case (0, 2): return .unionVector(typeSlot: 3, valueSlot: 4, union: 0)
-        case (0, 3) where Version >= 2: return .scalar(slot: 5, width: 2)
-        case (1, 0), (2, 0): return .scalar(slot: 0, width: 4)
-        case (2, 1): return .string(slot: 1)
-        default: return nil
-        }
-    }
-
-    static func unionMember(of union: Int, tag: UInt8) -> Int? {
-        switch tag {
-        case 1: return 1
-        case 2 where Version >= 2: return 2
-        default: return nil
-        }
-    }
-}
 
 func ping<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ seq: UInt32) throws(FlatBufferError) -> UnionOffset<MessageUnion> {
     try b.startTable(fieldCount: 1)
@@ -263,23 +241,6 @@ enum PointKind: TableKind {}
 enum LabelKind: TableKind {}
 enum SceneKind: TableKind {}
 
-enum SceneSchema: VerificationSchema {
-    static func field(of type: Int, at index: Int) -> FieldRule? {
-        switch (type, index) {
-        case (0, 0): return .unionVector(typeSlot: 0, valueSlot: 1, union: 0)
-        case (0, 1): return .union(typeSlot: 2, valueSlot: 3, union: 0)
-        case (0, 2): return .scalar(slot: 4, width: 4)
-        case (1, 0), (1, 1): return .scalar(slot: index, width: 4)
-        case (2, 0): return .string(slot: 0)
-        default: return nil
-        }
-    }
-
-    static func unionMember(of union: Int, tag: UInt8) -> Int? {
-        tag == 1 || tag == 2 ? Int(tag) : nil
-    }
-}
-
 func point<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ x: Int32, _ y: Int32) throws(FlatBufferError) -> UnionOffset<ShapeUnion> {
     try b.startTable(fieldCount: 2)
     try b.add(slot: 0, value: x, default: 0)
@@ -339,37 +300,24 @@ func text(_ s: String) -> [Int64] { Array(s.utf8).map(Int64.init) }
 
 // MARK: - Cases
 
-func verified<S: VerificationSchema & SendableMetatype>(
-    _: S.Type, root: Int = 0, _ id: FileIdentifier
-) -> @Sendable (Span<UInt8>) throws(FlatBufferError) -> VerificationSummary {
-    { bytes throws(FlatBufferError) in
-        try FlatBufferVerifier<S, 8>.verifyRoot(bytes, rootType: root, identifier: id, limits: fixtureLimits)
-    }
-}
-
 let stage5Cases: [Case] = [
-    Case(name: "telemetry", framing: .plain, identifier: telemetryIdentifier,
-         encode: encodeTelemetry, check: checkTelemetry,
-         verify: verified(TelemetrySchema.self, root: TelemetrySchema.frame, telemetryIdentifier)),
-    Case(name: "telemetry_minimal", framing: .plain, identifier: telemetryIdentifier,
-         encode: encodeTelemetryMinimal, check: checkTelemetryMinimal,
-         verify: verified(TelemetrySchema.self, root: TelemetrySchema.frame, telemetryIdentifier)),
-    Case(name: "envelope_v1", framing: .plain, identifier: envelopeID,
+    Case(name: "telemetry", fixture: .telemetry,
+         encode: encodeTelemetry, check: checkTelemetry),
+    Case(name: "telemetry_minimal", fixture: .telemetryMinimal,
+         encode: encodeTelemetryMinimal, check: checkTelemetryMinimal),
+    Case(name: "envelope_v1", fixture: .envelopeV1,
          encode: encodeEnvelopeV1,
-         check: { t in try checkEnvelope(t, level: 1, single: (1, 1, nil), list: [(1, 2, nil), (1, 3, nil)], priority: 5) },
-         verify: verified(EnvelopeSchema<1>.self, envelopeID)),
-    Case(name: "envelope_v2", framing: .plain, identifier: envelopeID,
+         check: { t in try checkEnvelope(t, level: 1, single: (1, 1, nil), list: [(1, 2, nil), (1, 3, nil)], priority: 5) }),
+    Case(name: "envelope_v2", fixture: .envelopeV2,
          encode: encodeEnvelopeV2,
          check: { t in
              try checkEnvelope(t, level: 2, single: (2, 10, Array("new".utf8)),
                                list: [(1, 11, nil), (2, 12, Array("x".utf8)), (1, 13, nil)], priority: 9)
-         },
-         verify: verified(EnvelopeSchema<2>.self, envelopeID)),
-    Case(name: "union_vector_empty", framing: .plain, identifier: unionVectorID,
+         }),
+    Case(name: "union_vector_empty", fixture: .unionVectorEmpty,
          encode: { b throws(FlatBufferError) in try encodeScene(&b, id: 1, shapes: [], single: nil) },
-         check: { t in try checkScene(t, id: 1, shapes: [], single: nil) },
-         verify: verified(SceneSchema.self, unionVectorID)),
-    Case(name: "union_vector_mixed", framing: .plain, identifier: unionVectorID,
+         check: { t in try checkScene(t, id: 1, shapes: [], single: nil) }),
+    Case(name: "union_vector_mixed", fixture: .unionVectorMixed,
          encode: { b throws(FlatBufferError) in
              let s0 = try point(&b, 1, -2), s1 = try label(&b, "alpha")
              let s2 = try point(&b, .max, .min), s3 = try label(&b, "")
@@ -379,10 +327,8 @@ let stage5Cases: [Case] = [
          check: { t in
              try checkScene(t, id: 2, shapes: [[1, 1, -2], [2] + text("alpha"), [1, 2147483647, -2147483648], [2]],
                             single: [2] + text("one"))
-         },
-         verify: verified(SceneSchema.self, unionVectorID)),
-    Case(name: "union_vector_absent", framing: .plain, identifier: unionVectorID,
+         }),
+    Case(name: "union_vector_absent", fixture: .unionVectorAbsent,
          encode: { b throws(FlatBufferError) in try encodeScene(&b, id: 5, shapes: nil, single: nil) },
-         check: { t in try checkScene(t, id: 5, shapes: nil, single: nil) },
-         verify: verified(SceneSchema.self, unionVectorID)),
+         check: { t in try checkScene(t, id: 5, shapes: nil, single: nil) }),
 ]

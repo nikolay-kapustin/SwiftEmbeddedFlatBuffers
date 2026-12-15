@@ -1,10 +1,17 @@
 // Swift side of the Wasm ↔ JS exchange module: typed throws become status
 // codes here (0 = success, otherwise FlatBufferError.rawValue). Spans exist
 // only during a call; the memory belongs to exports.c.
-// Messages: 0 = Interop/fixtures/telemetry.json, 1 = telemetry_minimal.json.
+// Messages are numbered as in `Fixture` (Integration/Fixtures): all 15 files of
+// Interop/fixtures. The number also selects schema, version and framing.
 
+import FixtureSchemas
 import FlatBuffersCore
 import TelemetryBindings
+
+func fixture(_ which: UInt32) throws(FlatBufferError) -> Fixture {
+    guard let fixture = Fixture(rawValue: which) else { throw .indexOutOfRange }
+    return fixture
+}
 
 @_cdecl("fb_swift_encode")
 public func fbSwiftEncode(
@@ -13,10 +20,15 @@ public func fbSwiftEncode(
 ) -> UInt32 {
     do throws(FlatBufferError) {
         var builder = try FlatBufferBuilder<25>(MutableSpan(_unsafeStart: storage, count: Int(capacity)))
-        switch which {
-        case 0: try buildTelemetry(&builder)   // TelemetryProbe.swift
-        case 1: try buildMinimal(&builder)
-        default: throw .indexOutOfRange
+        switch try fixture(which) {
+        case .telemetry: try buildTelemetry(&builder)   // TelemetryProbe.swift
+        case .telemetryMinimal: try buildMinimal(&builder)
+        case let f where f == .sample || f == .samplePrefixed: try buildSample(&builder, f)
+        case let f where f == .fieldsValues || f == .fieldsEmpty: try buildFields(&builder, f)
+        case let f where f == .itemV1 || f == .itemV2: try buildItem(&builder, f)
+        case let f where f == .collections || f == .collectionsPrefixed: try buildCollections(&builder, f)
+        case let f where f == .envelopeV1 || f == .envelopeV2: try buildEnvelope(&builder, f)
+        case let f: try buildScene(&builder, f)
         }
         count.pointee = UInt32(try builder.finishedBytes().count)
         return 0
@@ -26,9 +38,9 @@ public func fbSwiftEncode(
 }
 
 @_cdecl("fb_swift_verify")
-public func fbSwiftVerify(_ bytes: UnsafePointer<UInt8>, _ count: UInt32) -> UInt32 {
+public func fbSwiftVerify(_ which: UInt32, _ bytes: UnsafePointer<UInt8>, _ count: UInt32) -> UInt32 {
     do throws(FlatBufferError) {
-        _ = try Frame.verify(
+        _ = try fixture(which).verify(
             Span(_unsafeStart: bytes, count: Int(count)),
             limits: VerificationLimits(maxDepth: 8, maxObjects: 64, maxBytes: 4096))
         return 0
@@ -40,11 +52,21 @@ public func fbSwiftVerify(_ bytes: UnsafePointer<UInt8>, _ count: UInt32) -> UIn
 @_cdecl("fb_swift_check")
 public func fbSwiftCheck(_ which: UInt32, _ bytes: UnsafePointer<UInt8>, _ count: UInt32) -> UInt32 {
     do throws(FlatBufferError) {
-        let frame = try Frame.root(from: Span(_unsafeStart: bytes, count: Int(count)))
-        switch which {
-        case 0: return try checkTelemetry(frame)
-        case 1: return try checkMinimal(frame)
-        default: throw .indexOutOfRange
+        let fixture = try fixture(which)
+        let t = try BufferReader(Span(_unsafeStart: bytes, count: Int(count)))
+            .root(framing: fixture.framing, identifier: fixture.identifier)
+        switch fixture {
+        case .telemetry: return try checkTelemetry(Frame(t))
+        case .telemetryMinimal: return try checkMinimal(Frame(t))
+        case .sample, .samplePrefixed: return try checkSample(t)
+        case .fieldsValues: return try checkFieldsValues(t)
+        case .fieldsEmpty: return try checkFieldsEmpty(t)
+        case .itemV1: return try checkItemV1(t)
+        case .itemV2: return try checkItemV2(t)
+        case .collections, .collectionsPrefixed: return try checkCollections(t)
+        case .envelopeV1: return try checkEnvelopeV1(t)
+        case .envelopeV2: return try checkEnvelopeV2(t)
+        case .unionVectorEmpty, .unionVectorMixed, .unionVectorAbsent: return try checkScene(t, fixture)
         }
     } catch {
         return UInt32(error.rawValue)
@@ -79,12 +101,11 @@ func equal(_ v: borrowing Vec3, _ x: Float32, _ y: Float32, _ z: Float32) throws
     return true
 }
 
-/// One reading: the sign of a zero `value` is ignored (a writer may drop −0.0
-/// as equal to the default), `label` is nil when absent.
+/// One reading; `label` is nil when absent.
 func equal(
     _ r: borrowing Reading, _ sensor: UInt32, _ value: Float64, _ label: StaticString?
 ) throws(FlatBufferError) -> Bool {
-    guard try r.sensor() == sensor, try r.value() == value else { return false }
+    guard try r.sensor() == sensor, try holds(r.table, 1, value) else { return false }
     guard let text = try r.label() else { return label == nil }
     guard let label else { return false }
     return try equal(text, label)
@@ -95,7 +116,7 @@ func checkTelemetry(_ f: borrowing Frame) throws(FlatBufferError) -> UInt32 {
     guard try f.i16() == -32768, try f.u16() == 65535 else { return 101 }
     guard try f.i32() == -2_147_483_648, try f.u32() == 4_294_967_295 else { return 102 }
     guard try f.i64() == .min, try f.u64() == .max else { return 103 }
-    guard try f.f32() == 0, try f.f64() == 1.5 else { return 104 }
+    guard try holds(f.table, 9, -0.0 as Float32), try holds(f.table, 10, 1.5 as Float64) else { return 104 }
     guard try f.mode() == .fault, try f.limit() == 0, try f.battery() == 0 else { return 105 }
     guard let stamp = try f.stamp(), try stamp.seconds() == 9_007_199_254_740_993,
           try stamp.nanos() == 999_999_999 else { return 106 }
@@ -111,7 +132,7 @@ func checkTelemetry(_ f: borrowing Frame) throws(FlatBufferError) -> UInt32 {
           try equal(Vec3(try path.structElement(at: 1)), -1, 1, 3.5) else { return 111 }
     guard let readings = try f.readings(), readings.count == 3,
           try equal(Reading(try readings.table(at: 0)), 1, 20.5, "t"),
-          try equal(Reading(try readings.table(at: 1)), 2, 0, nil),
+          try equal(Reading(try readings.table(at: 1)), 2, -0.0, nil),
           try equal(Reading(try readings.table(at: 2)), 3, 1e300, "") else { return 112 }
     let device = try f.device()
     guard try equal(try device.name(), "gw"), try device.serial() == 42 else { return 113 }

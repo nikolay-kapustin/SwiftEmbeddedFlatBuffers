@@ -38,8 +38,8 @@ if (telemetry !== 42) {
   console.error(`FAIL: expected 42, got 0x${telemetry.toString(16)}`);
   process.exit(1);
 }
-// The corrupted-message corpus: 3 fixtures × 4 kinds of damage.
-for (let base = 0; base < 3; base++) {
+// The corrupted-message corpus: 6 bases × 4 kinds of damage.
+for (let base = 0; base < 6; base++) {
   for (let kind = 0; kind < 4; kind++) {
     const ok = instance.exports.fb_corpus_case(base, kind) === 1;
     const [mutants, accepted, violations, digest, expected] =

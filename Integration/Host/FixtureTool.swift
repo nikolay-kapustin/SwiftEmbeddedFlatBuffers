@@ -9,6 +9,7 @@
 // The expected values are written here independently of the JSON inputs in
 // Interop/fixtures/; exit status 0 = ok, 1 = mismatch or error, 2 = usage.
 
+import FixtureSchemas
 import FlatBuffersCore
 import Foundation
 
@@ -19,10 +20,10 @@ enum CollectionsKind {}
 enum CollItemKind {}
 enum StructKind {}
 
-let testID = FileIdentifier(0x54, 0x45, 0x53, 0x54)   // "TEST"
-let fieldsID = FileIdentifier(0x46, 0x4C, 0x44, 0x53) // "FLDS"
-let itemID = FileIdentifier(0x49, 0x54, 0x45, 0x4D)   // "ITEM"
-let collectionsID = FileIdentifier(0x43, 0x4F, 0x4C, 0x4C) // "COLL"
+let testID = Fixture.sample.identifier
+let fieldsID = Fixture.fieldsValues.identifier
+let itemID = Fixture.itemV1.identifier
+let collectionsID = Fixture.collections.identifier
 
 /// Slots of Integration/Schema/Fields.fbs.
 enum F {
@@ -40,15 +41,19 @@ func expect(_ condition: Bool, _ what: @autoclosure () -> String) throws {
     if !condition { throw Mismatch(description: what()) }
 }
 
+/// A float field whose source value is −0.0: flatc and JS leave it out as
+/// equal to the default 0, but if it is written, its bits must be right.
+func isNegativeZero<T: BinaryInteger>(_ t: TableReader, slot: Int, _ bits: T, _ negative: T) throws -> Bool {
+    try t.has(slot: slot) ? bits == negative : bits == 0
+}
+
 /// One fixture: how to build it and what a reader must find in it.
 struct Case: Sendable {
     let name: String
-    let framing: Framing
-    let identifier: FileIdentifier
+    /// Schema, version, framing and identifier (Integration/Fixtures).
+    let fixture: Fixture
     let encode: @Sendable (inout FlatBufferBuilder<32>) throws(FlatBufferError) -> Void
     let check: @Sendable (TableReader) throws -> Void
-    /// Full verification with the case's schema (stage 5 cases).
-    var verify: (@Sendable (Span<UInt8>) throws(FlatBufferError) -> VerificationSummary)? = nil
 }
 
 // MARK: - Sample.fbs
@@ -114,9 +119,7 @@ func checkFieldsValues(_ t: TableReader) throws {
     try expect(try t.int64(slot: F.i64) == .min, "i64")
     try expect(try t.uint64(slot: F.u64) == .max, "u64")
     try expect(try t.float32(slot: F.f32).bitPattern == 0x41C4_0000, "f32 bits")
-    // flatc omits −0.0 (== default 0), the Swift builder keeps its bits:
-    // both read as a zero; the sign is checked through flatc's JSON.
-    try expect(try t.float64(slot: F.f64) == 0, "f64 != ±0")
+    try expect(try isNegativeZero(t, slot: F.f64, t.float64(slot: F.f64).bitPattern, 0x8000_0000_0000_0000), "f64 != -0.0")
     try expect(try t.int32(slot: F.seven, default: 7) == 7, "seven")
     try expect(try t.optionalUInt16(slot: F.maybe) == 0, "maybe != 0")
     try checkFieldsChild(try t.requiredTable(slot: F.child))
@@ -362,24 +365,24 @@ func checkCollections(_ t: TableReader) throws {
 }
 
 let baseCases: [Case] = [
-    Case(name: "sample", framing: .plain, identifier: testID,
+    Case(name: "sample", fixture: .sample,
          encode: { b throws(FlatBufferError) in try encodeSample(&b, framing: .plain) },
          check: checkSample),
-    Case(name: "sample_prefixed", framing: .sizePrefixed, identifier: testID,
+    Case(name: "sample_prefixed", fixture: .samplePrefixed,
          encode: { b throws(FlatBufferError) in try encodeSample(&b, framing: .sizePrefixed) },
          check: checkSample),
-    Case(name: "fields_values", framing: .plain, identifier: fieldsID,
+    Case(name: "fields_values", fixture: .fieldsValues,
          encode: encodeFieldsValues, check: checkFieldsValues),
-    Case(name: "fields_empty", framing: .plain, identifier: fieldsID,
+    Case(name: "fields_empty", fixture: .fieldsEmpty,
          encode: encodeFieldsEmpty, check: checkFieldsEmpty),
-    Case(name: "item_v1", framing: .plain, identifier: itemID,
+    Case(name: "item_v1", fixture: .itemV1,
          encode: encodeItemV1, check: checkItemV1),
-    Case(name: "item_v2", framing: .plain, identifier: itemID,
+    Case(name: "item_v2", fixture: .itemV2,
          encode: encodeItemV2, check: checkItemV2),
-    Case(name: "collections", framing: .plain, identifier: collectionsID,
+    Case(name: "collections", fixture: .collections,
          encode: { b throws(FlatBufferError) in try encodeCollections(&b, framing: .plain) },
          check: checkCollections),
-    Case(name: "collections_prefixed", framing: .sizePrefixed, identifier: collectionsID,
+    Case(name: "collections_prefixed", fixture: .collectionsPrefixed,
          encode: { b throws(FlatBufferError) in try encodeCollections(&b, framing: .sizePrefixed) },
          check: checkCollections),
 ]
@@ -407,22 +410,21 @@ func encode(_ c: Case, to path: String) throws {
 func check(_ c: Case, from path: String) throws {
     let input = [UInt8](try Data(contentsOf: URL(fileURLWithPath: path)))
     let span = input.span
+    // Nothing is decoded before the whole message has passed the verifier.
+    let summary: VerificationSummary
+    do throws(FlatBufferError) {
+        summary = try c.fixture.verify(span, limits: fixtureLimits)
+    } catch {
+        throw Mismatch(description: "verification failed: \(error)")
+    }
     do {
-        let root = try BufferReader(span).root(framing: c.framing, identifier: c.identifier)
+        let root = try BufferReader(span).root(framing: c.fixture.framing, identifier: c.fixture.identifier)
         try c.check(root)
     } catch let error as FlatBufferError {
         throw Mismatch(description: "read failed: \(error)")
     }
-    var verified = ""
-    if let verify = c.verify {
-        do throws(FlatBufferError) {
-            let s = try verify(span)
-            verified = ", verified: \(s.objects) objects, \(s.bytes) bytes, depth \(s.depth)"
-        } catch {
-            throw Mismatch(description: "verification failed: \(error)")
-        }
-    }
-    print("check \(c.name): ok (\(input.count) bytes, \(path)\(verified))")
+    print("check \(c.name): ok (\(input.count) bytes, \(path), verified: "
+        + "\(summary.objects) objects, \(summary.bytes) bytes, depth \(summary.depth))")
 }
 
 @main

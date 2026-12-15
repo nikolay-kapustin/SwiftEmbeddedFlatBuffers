@@ -10,6 +10,7 @@
 //   `digest` as on the host (`expectedDigest`).
 
 import FlatBuffersCore
+import FixtureSchemas
 import TelemetryBindings
 
 /// The fixture a run starts from; the caller passes its bytes.
@@ -17,12 +18,31 @@ public enum CorpusBase {
     public static let telemetry = 0
     public static let telemetryMinimal = 1
     public static let unionVectorMixed = 2
-    public static let count = 3
+    /// Size prefix, 16-byte alignment, structs and every kind of vector.
+    public static let collectionsPrefixed = 3
+    public static let envelopeV2 = 4
+    /// The same bytes as `envelopeV2`, verified and read with the old
+    /// schema: an unknown enum value and unknown union tags.
+    public static let envelopeV2ReadByV1 = 5
+    public static let count = 6
+
+    /// Schema, version and framing a case is judged with.
+    static func fixture(_ base: Int) -> Fixture {
+        switch base {
+        case telemetry: return .telemetry
+        case telemetryMinimal: return .telemetryMinimal
+        case unionVectorMixed: return .unionVectorMixed
+        case collectionsPrefixed: return .collectionsPrefixed
+        case envelopeV2: return .envelopeV2
+        default: return .envelopeV1
+        }
+    }
 }
 
 /// The kind of damage.
 public enum CorpusKind {
-    /// Every length from 0 to one byte short.
+    /// Every length from 0 to one byte short; a size-prefixed message also
+    /// with its prefix corrected, so that the cut reaches the checks inside.
     public static let truncation = 0
     /// Every byte, seven replacements each.
     public static let byte = 1
@@ -45,8 +65,9 @@ public struct CorpusResult: Equatable, Sendable {
     public var digest: UInt32 = 2_166_136_261
 }
 
-/// Digest of every (base, kind) on the host. When a change of error codes or
-/// check order is intended, copy the new values from the failing host test.
+/// Digest of every (base, kind) on the host. A mismatch is a finding: explain
+/// which mutants changed and why before replacing a value. Nothing updates
+/// this table automatically.
 public func expectedDigest(base: Int, kind: Int) -> UInt32 {
     switch (base, kind) {
     case (0, 0): return 0xC8441EFF
@@ -61,6 +82,18 @@ public func expectedDigest(base: Int, kind: Int) -> UInt32 {
     case (2, 1): return 0x344B13AC
     case (2, 2): return 0x3F48914B
     case (2, 3): return 0xA1F33EF8
+    case (3, 0): return 0x661B76DD
+    case (3, 1): return 0x9B4E99AC
+    case (3, 2): return 0x59BFAAC3
+    case (3, 3): return 0x10F1C6E6
+    case (4, 0): return 0x290919A3
+    case (4, 1): return 0xE7B42682
+    case (4, 2): return 0x7E0DA7A0
+    case (4, 3): return 0x5B8175B2
+    case (5, 0): return 0xD5E26873
+    case (5, 1): return 0x72FC5852
+    case (5, 2): return 0xDC5398DC
+    case (5, 3): return 0x86649E17
     default: return 0
     }
 }
@@ -80,6 +113,11 @@ public func runCorpus(
         var length = 0
         while length < n {
             judge(scratch.span.extracting(0 ..< length), base: base, into: &result)
+            if CorpusBase.fixture(base).framing == .sizePrefixed, length >= 4 {
+                storeWord(UInt32(truncatingIfNeeded: length &- 4), into: &scratch, at: 0)
+                judge(scratch.span.extracting(0 ..< length), base: base, into: &result)
+                restore(original, into: &scratch, from: 0, to: 4)
+            }
             length &+= 1
         }
     case CorpusKind.byte:
@@ -164,10 +202,7 @@ func judge(_ bytes: Span<UInt8>, base: Int, into result: inout CorpusResult) {
     var hash = result.digest
     var accepted = false
     do throws(FlatBufferError) {
-        let summary = base == CorpusBase.unionVectorMixed
-            ? try FlatBufferVerifier<SceneRules, 4>.verifyRoot(
-                bytes, rootType: 0, identifier: sceneIdentifier, limits: corpusLimits)
-            : try Frame.verify(bytes, limits: corpusLimits)
+        let summary = try CorpusBase.fixture(base).verify(bytes, limits: corpusLimits)
         accepted = true
         fold(UInt32(truncatingIfNeeded: summary.objects), into: &hash)
         fold(UInt32(truncatingIfNeeded: summary.bytes), into: &hash)
@@ -177,10 +212,12 @@ func judge(_ bytes: Span<UInt8>, base: Int, into result: inout CorpusResult) {
         fold(0xE000_0000 | UInt32(error.rawValue), into: &hash)
     }
     do throws(FlatBufferError) {
-        if base == CorpusBase.unionVectorMixed {
-            try readScene(bytes, into: &hash)
-        } else {
-            try readFrame(bytes, into: &hash)
+        switch base {
+        case CorpusBase.unionVectorMixed: try readScene(bytes, into: &hash)
+        case CorpusBase.collectionsPrefixed: try readCollections(bytes, into: &hash)
+        case CorpusBase.envelopeV2: try readEnvelope(bytes, version: 2, into: &hash)
+        case CorpusBase.envelopeV2ReadByV1: try readEnvelope(bytes, version: 1, into: &hash)
+        default: try readFrame(bytes, into: &hash)
         }
     } catch {
         fold(0xF000_0000 | UInt32(error.rawValue), into: &hash)
@@ -303,29 +340,8 @@ func readReading(_ r: borrowing Reading, into hash: inout UInt32) throws(FlatBuf
     if let label = try r.label() { try fold(label, into: &hash) }
 }
 
-/// "UVEC", Integration/Schema/UnionVector.fbs.
-let sceneIdentifier = FileIdentifier(0x55, 0x56, 0x45, 0x43)
-
-/// UnionVector.fbs: 0 Scene, 1 Point, 2 Label; union 0 Shape.
-enum SceneRules: VerificationSchema {
-    static func field(of type: Int, at index: Int) -> FieldRule? {
-        switch (type, index) {
-        case (0, 0): return .unionVector(typeSlot: 0, valueSlot: 1, union: 0)
-        case (0, 1): return .union(typeSlot: 2, valueSlot: 3, union: 0)
-        case (0, 2): return .scalar(slot: 4, width: 4)
-        case (1, 0), (1, 1): return .scalar(slot: index, width: 4)
-        case (2, 0): return .string(slot: 0)
-        default: return nil
-        }
-    }
-
-    static func unionMember(of union: Int, tag: UInt8) -> Int? {
-        tag == 1 || tag == 2 ? Int(tag) : nil
-    }
-}
-
 func readScene(_ bytes: Span<UInt8>, into hash: inout UInt32) throws(FlatBufferError) {
-    let scene = try BufferReader(bytes).root(identifier: sceneIdentifier)
+    let scene = try BufferReader(bytes).root(identifier: Fixture.unionVectorMixed.identifier)
     if let shapes = try scene.unionVector(typeSlot: 0, valueSlot: 1) {
         fold(UInt32(truncatingIfNeeded: shapes.count), into: &hash)
         var i = 0
@@ -354,6 +370,139 @@ func readShape(_ shape: borrowing UnionReader, into hash: inout UInt32) throws(F
         if let text = try label.string(slot: 0) { try fold(text, into: &hash) }
     default: break
     }
+}
+
+func readCollections(_ bytes: Span<UInt8>, into hash: inout UInt32) throws(FlatBufferError) {
+    let fixture = Fixture.collectionsPrefixed
+    let t = try BufferReader(bytes).root(framing: fixture.framing, identifier: fixture.identifier)
+    var slot = 0
+    while slot < 5 {  // name, empty, nul, multi, missing
+        if let text = try t.string(slot: slot == 4 ? 18 : slot) { try fold(text, into: &hash) }
+        slot &+= 1
+    }
+    if let v = try t.vector(of: UInt8.self, slot: 4) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { fold(UInt32(try v.element(at: i)), into: &hash); i &+= 1 }
+    }
+    if let v = try t.vector(of: Int16.self, slot: 5) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { fold(UInt32(truncatingIfNeeded: try v.element(at: i)), into: &hash); i &+= 1 }
+    }
+    slot = 6
+    while slot < 8 {  // u64s, empty_u64s
+        if let v = try t.vector(of: UInt64.self, slot: slot) {
+            fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+            var i = 0
+            while i < v.count { fold(try v.element(at: i), into: &hash); i &+= 1 }
+        }
+        slot &+= 1
+    }
+    if let v = try t.vector(of: Float64.self, slot: 8) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { fold(try v.element(at: i).bitPattern, into: &hash); i &+= 1 }
+    }
+    if let v = try t.vector(of: Bool.self, slot: 9) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { fold(UInt32(try v.element(at: i) ? 1 : 0), into: &hash); i &+= 1 }
+    }
+    if let v = try t.stringVector(slot: 10) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { try fold(try v.string(at: i), into: &hash); i &+= 1 }
+    }
+    if let v = try t.tableVector(of: Item.self, slot: 11) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count {
+            let item = try v.table(at: i)
+            fold(try item.uint32(slot: 0), into: &hash)
+            if let name = try item.string(slot: 1) { try fold(name, into: &hash) }
+            i &+= 1
+        }
+    }
+    if let mixed = try t.structField(slot: 12, size: 12, alignment: 4) { try readMixed(mixed, into: &hash) }
+    if let nested = try t.structField(slot: 13, size: 20, alignment: 4) {
+        try readMixed(try nested.nested(at: 0, size: 12, alignment: 4), into: &hash)
+        fold(UInt32(truncatingIfNeeded: try nested.scalar(Int8.self, at: 12)), into: &hash)
+        fold(UInt32(try nested.scalar(UInt16.self, at: 14)), into: &hash)
+        fold(UInt32(try nested.scalar(UInt16.self, at: 16)), into: &hash)
+        fold(UInt32(try nested.scalar(UInt16.self, at: 18)), into: &hash)
+    }
+    if let wide = try t.structField(slot: 14, size: 16, alignment: 16) { try readWide(wide, into: &hash) }
+    if let v = try t.structVector(of: Item.self, slot: 15, size: 12, alignment: 4) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { try readVector(Vec3(try v.structElement(at: i)), into: &hash); i &+= 1 }
+    }
+    if let v = try t.structVector(of: Item.self, slot: 16, size: 8, alignment: 4) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count {
+            let padded = try v.structElement(at: i)
+            fold(try padded.scalar(UInt32.self, at: 0), into: &hash)
+            fold(UInt32(try padded.scalar(UInt8.self, at: 4)), into: &hash)
+            i &+= 1
+        }
+    }
+    if let v = try t.structVector(of: Item.self, slot: 17, size: 16, alignment: 16) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { try readWide(try v.structElement(at: i), into: &hash); i &+= 1 }
+    }
+    if let v = try t.vector(of: Int32.self, slot: 19) {
+        fold(UInt32(truncatingIfNeeded: v.count), into: &hash)
+        var i = 0
+        while i < v.count { fold(UInt32(bitPattern: try v.element(at: i)), into: &hash); i &+= 1 }
+    }
+}
+
+/// Element kind of the Collections vectors.
+enum Item {}
+
+func readMixed(_ s: borrowing StructView, into hash: inout UInt32) throws(FlatBufferError) {
+    fold(UInt32(try s.scalar(UInt8.self, at: 0)), into: &hash)
+    fold(try s.scalar(UInt32.self, at: 4), into: &hash)
+    fold(UInt32(try s.scalar(UInt16.self, at: 8)), into: &hash)
+}
+
+func readWide(_ s: borrowing StructView, into hash: inout UInt32) throws(FlatBufferError) {
+    fold(try s.scalar(UInt64.self, at: 0), into: &hash)
+    fold(UInt32(truncatingIfNeeded: try s.scalar(Int8.self, at: 8)), into: &hash)
+}
+
+/// The envelope as version 1 (Ping only) or 2 (Ping, Pong, priority) reads
+/// it; of a message with an unknown tag only the tag is looked at.
+func readEnvelope(_ bytes: Span<UInt8>, version: Int, into hash: inout UInt32) throws(FlatBufferError) {
+    let t = try BufferReader(bytes).root(identifier: Fixture.envelopeV2.identifier)
+    fold(UInt32(try t.uint8(slot: 0)), into: &hash)
+    if let one = try t.union(typeSlot: 1, valueSlot: 2) { try readMessage(one, version: version, into: &hash) }
+    if let list = try t.unionVector(typeSlot: 3, valueSlot: 4) {
+        fold(UInt32(truncatingIfNeeded: list.count), into: &hash)
+        var i = 0
+        while i < list.count {
+            if let message = try list.element(at: i) {
+                try readMessage(message, version: version, into: &hash)
+            } else {
+                fold(UInt32(0xB000_0000), into: &hash)
+            }
+            i &+= 1
+        }
+    }
+    if version >= 2 { fold(UInt32(try t.uint16(slot: 5, default: 5)), into: &hash) }
+}
+
+func readMessage(
+    _ message: borrowing UnionReader, version: Int, into hash: inout UInt32
+) throws(FlatBufferError) {
+    fold(UInt32(message.tag), into: &hash)
+    guard message.tag == 1 || message.tag == 2 && version >= 2 else { return }
+    let t = try message.table()
+    fold(try t.uint32(slot: 0), into: &hash)
+    if message.tag == 2, let note = try t.string(slot: 1) { try fold(note, into: &hash) }
 }
 
 // MARK: - Damage

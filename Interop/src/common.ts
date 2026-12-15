@@ -1,8 +1,24 @@
 // Helpers shared by the messages of the exchange.
 import * as assert from 'node:assert/strict';
 
-/** Who wrote a binary: flatc and JS ('official') drop −0.0 as equal to 0. */
+/** Who wrote a binary. */
 export type Writer = 'swift' | 'official';
+
+/** A float field, or 'default' when the writer left it out as equal to 0. */
+export type Float = number | 'default';
+
+export function float(present: boolean, value: number): Float {
+  if (present) return value;
+  assert.ok(Object.is(value, 0), 'an absent float reads as +0');
+  return 'default';
+}
+
+/**
+ * The expected reading of a source value −0.0. A written value is compared by
+ * bits whoever wrote it. flatc and JS may leave it out; Swift always writes it.
+ */
+export const negativeZero = (seen: Float, writer: Writer): Float =>
+  writer === 'official' && seen === 'default' ? 'default' : -0;
 
 /** One message: the official encoder and the comparison of every value. */
 export interface MessageCase {

@@ -29,16 +29,23 @@ let package = Package(
             sources: ["TelemetryBindings.swift"],
             swiftSettings: lifetimes
         ),
+        // Verification schemas of the official fixtures.
+        .target(
+            name: "FixtureSchemas",
+            dependencies: ["FlatBuffersCore", "TelemetryBindings"],
+            path: "Integration/Fixtures",
+            swiftSettings: lifetimes
+        ),
         // Corrupted messages, shared by the host tests and the target images.
         .target(
             name: "MutationCorpus",
-            dependencies: ["FlatBuffersCore", "TelemetryBindings"],
+            dependencies: ["FlatBuffersCore", "TelemetryBindings", "FixtureSchemas"],
             path: "Integration/Corpus",
             swiftSettings: lifetimes
         ),
         .testTarget(
             name: "FlatBuffersCoreTests",
-            dependencies: ["FlatBuffersCore", "TelemetryBindings", "MutationCorpus"],
+            dependencies: ["FlatBuffersCore", "TelemetryBindings", "FixtureSchemas", "MutationCorpus"],
             swiftSettings: lifetimes
         ),
     ],

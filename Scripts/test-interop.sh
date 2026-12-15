@@ -13,7 +13,7 @@
 #      is known to match (cases marked yes below). Elsewhere flatc shares
 #      vtables, drops -0.0, orders blocks its own way or pads union vectors
 #      differently.
-#   5. every schema but UnionVector (Scripts/podman-test.sh union-ts): the official JS builder -> FixtureTool, and the Swift and
+#   5. every schema: the official JS builder -> FixtureTool, and the Swift and
 #      flatc binaries -> the official JS reader (Interop/src).
 # Output: .build/interop/ (FixtureTool, binaries, JSON).
 set -eu
@@ -35,10 +35,15 @@ swiftc $flags -parse-as-library -wmo -module-name FlatBuffersCore \
 swiftc $flags -parse-as-library -wmo -module-name TelemetryBindings -I "$out/modules" \
   -emit-module -emit-module-path "$out/modules/TelemetryBindings.swiftmodule" \
   -c Integration/Schema/TelemetryBindings.swift -o "$out/TelemetryBindings.o"
+# Schemas of the fixtures, shared with the Wasm module and the corpus.
+# shellcheck disable=SC2086
+swiftc $flags -parse-as-library -wmo -module-name FixtureSchemas -I "$out/modules" \
+  -emit-module -emit-module-path "$out/modules/FixtureSchemas.swiftmodule" \
+  -c Integration/Fixtures/FixtureSchemas.swift -o "$out/FixtureSchemas.o"
 # shellcheck disable=SC2086
 swiftc $flags -module-name FixtureTool -I "$out/modules" \
   Integration/Host/FixtureTool.swift Integration/Host/Stage5Cases.swift \
-  "$out/FlatBuffersCore.o" "$out/TelemetryBindings.o" -o "$out/FixtureTool"
+  "$out/FlatBuffersCore.o" "$out/TelemetryBindings.o" "$out/FixtureSchemas.o" -o "$out/FixtureTool"
 tool=$out/FixtureTool
 
 schema=Integration/Schema
@@ -122,13 +127,13 @@ run_case union_vector_absent UnionVector.fbs union_vector_absent.json - yes
 sh Scripts/build-interop-js.sh
 reference=.build/interop-js/dist/src/reference.js
 mkdir -p "$out/js"
-node "$reference" list > "$out/js/cases.txt"
-[ "$(wc -l < "$out/js/cases.txt")" -eq 12 ] || { echo "interop: expected 12 JS cases" >&2; exit 1; }
+timeout 60 node "$reference" list > "$out/js/cases.txt"
+[ "$(wc -l < "$out/js/cases.txt")" -eq 15 ] || { echo "interop: expected 15 JS cases" >&2; exit 1; }
 while read -r name; do
-  node "$reference" encode "$name" "$out/js/$name.bin"
+  timeout 60 node "$reference" encode "$name" "$out/js/$name.bin"
   "$tool" check "$name" "$out/js/$name.bin"
-  node "$reference" check "$name" "$out/swift/$name.bin" swift
-  node "$reference" check "$name" "$fx/$name.bin" official
-  node "$reference" check "$name" "$out/js/$name.bin" official
+  timeout 60 node "$reference" check "$name" "$out/swift/$name.bin" swift
+  timeout 60 node "$reference" check "$name" "$fx/$name.bin" official
+  timeout 60 node "$reference" check "$name" "$out/js/$name.bin" official
 done < "$out/js/cases.txt"
 echo "interop: ok"

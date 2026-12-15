@@ -14,6 +14,11 @@ with the compiler; the limits are enforced by the scripts.
 | `rv32` | `riscv32-none-none-eabi` | `rv32imac_zicsr`, `ilp32` | QEMU `-M virt` | 128 KiB RAM |
 | `esp32c6` | `riscv32-none-none-eabi` | `rv32imac_zicsr`, `ilp32` | Seeed Studio XIAO ESP32-C6, 160 MHz | low 128 KiB of the 512 KiB HP SRAM; flash is not used |
 
+The corrupted-message corpus and the probes run on every target above. Only
+the ESP32-C6 is real hardware: Cortex-M0 is confirmed in QEMU alone.
+
+QEMU and Node.js runs of the images are stopped after 300 seconds.
+
 ## Tools
 
 `Containers/toolchain.lock` pins the versions and checksums; this table is
@@ -57,7 +62,7 @@ by the `host` profile). A missing or zero measurement is a failure; only
 | Code, `.text` with constants | 40 960 bytes | 33 372 bytes | `esp32c6` build |
 | Static data, `.data` + `.bss` | 1024 bytes | 804 bytes | `esp32c6` build |
 | Mean time of one `verifyRoot` | 250 µs | 157 µs | board run, system timer |
-| Slowest `verifyRoot` | 40 000 cycles | 25 030 cycles | board run, cycle counter |
+| Slowest `verifyRoot` | 40 000 cycles | 25 012 cycles | board run, cycle counter |
 
 - The reference load is part of the check: the probe's Telemetry frame of
   536 bytes and 21 objects, verified 256 times at 160 MHz. 40 000 cycles are
@@ -105,7 +110,7 @@ QEMU does not model timing, so there are no time figures here.
 ## Commands
 
 ```sh
-sh Scripts/podman-test.sh all       # everything but the board
+sh Scripts/podman-test.sh all       # everything but the board; CI runs the same
 sh Scripts/podman-test.sh esp32c6   # build the board image, check its code size
 python3 -I Scripts/esp32c6-run.py /dev/cu.usbmodemXXXX   # run it and check the rest
 ```

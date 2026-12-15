@@ -8,7 +8,8 @@ import TelemetryBindings
 
 @Suite("Corrupted messages")
 struct MutationTests {
-    static let bases = [Fixtures.telemetry, Fixtures.telemetryMinimal, Fixtures.unionVectorMixed]
+    static let bases = [Fixtures.telemetry, Fixtures.telemetryMinimal, Fixtures.unionVectorMixed,
+                        Fixtures.collectionsPrefixed, Fixtures.envelopeV2, Fixtures.envelopeV2]
 
     @Test("Accepted by the verifier means readable; outcomes match the digest",
           arguments: 0 ..< CorpusBase.count, 0 ..< CorpusKind.count)
@@ -20,8 +21,11 @@ struct MutationTests {
         #expect(r.violations == 0)
         #expect(r.mutants > 100 && r.accepted < r.mutants)
         if kind == CorpusKind.truncation {
-            // Only the three padding bytes after a final string can go.
-            #expect(r.accepted == [3, 3, 0][base], "accepted \(r.accepted)")
+            // Only padding after a final string can go unnoticed (3 bytes).
+            // Envelope V2 ends with the Pong of the single union, a table at
+            // 116 of 136 bytes: V1 does not know the tag and checks only that
+            // the reference stays inside, so lengths 117...135 pass.
+            #expect(r.accepted == [3, 3, 0, 0, 0, 19][base], "accepted \(r.accepted)")
         } else {
             #expect(r.accepted > 0)  // damage to values keeps a message valid
         }

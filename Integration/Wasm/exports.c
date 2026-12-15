@@ -12,7 +12,7 @@
 
 // Integration/Wasm/Exports.swift
 extern uint32_t fb_swift_encode(uint32_t which, uint8_t *storage, uint32_t capacity, uint32_t *count);
-extern uint32_t fb_swift_verify(const uint8_t *bytes, uint32_t count);
+extern uint32_t fb_swift_verify(uint32_t which, const uint8_t *bytes, uint32_t count);
 extern uint32_t fb_swift_check(uint32_t which, const uint8_t *bytes, uint32_t count);
 
 #define FB_OUT_OF_BOUNDS 1u   // FlatBufferError.outOfBounds
@@ -38,11 +38,12 @@ uint32_t fb_encode(uint32_t which, uint32_t limit) {
     return 0;
 }
 
-// Full verification of the first `len` bytes of the range.
-uint32_t fb_verify(uint32_t len) {
+// Full verification of the first `len` bytes of the range with the schema,
+// version and framing of message `which`.
+uint32_t fb_verify(uint32_t which, uint32_t len) {
     result_start = result_count = 0;
     if (len > FB_CAPACITY) return FB_OUT_OF_BOUNDS;
-    return fb_swift_verify(buffer, len);
+    return fb_swift_verify(which, buffer, len);
 }
 
 // Test only: compares every value of message `which` in the first `len`

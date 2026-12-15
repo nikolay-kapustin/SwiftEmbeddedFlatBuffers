@@ -41,6 +41,11 @@ common="-swift-version 6 -parse-as-library -enable-experimental-feature Embedded
 swiftc $common $extra_swift -target "$triple" -module-name TelemetryBindings -I "$core/modules" \
   -emit-module -emit-module-path "$dir/modules/TelemetryBindings.swiftmodule" \
   -c Integration/Schema/TelemetryBindings.swift -o "$dir/TelemetryBindings.o"
+# Schemas of the fixtures, shared with the host tool.
+# shellcheck disable=SC2086
+swiftc $common $extra_swift -target "$triple" -module-name FixtureSchemas -I "$core/modules" -I "$dir/modules" \
+  -emit-module -emit-module-path "$dir/modules/FixtureSchemas.swiftmodule" \
+  -c Integration/Fixtures/FixtureSchemas.swift -o "$dir/FixtureSchemas.o"
 # The corrupted-message corpus, the same module as in the host tests.
 # shellcheck disable=SC2086
 swiftc $common $extra_swift -target "$triple" -module-name MutationCorpus -I "$core/modules" -I "$dir/modules" \
@@ -58,7 +63,7 @@ swiftc $common $extra_swift -target "$triple" -module-name CorpusProbe -I "$core
   -c Integration/Probe/CorpusProbe.swift -o "$dir/CorpusProbe.o"
 
 code_objects="$dir/Probe.o $dir/TelemetryBindings.o $core/FlatBuffersCore.o $dir/runtime.o"
-objects="$code_objects $dir/CorpusProbe.o $dir/MutationCorpus.o $dir/corpus.o"
+objects="$code_objects $dir/CorpusProbe.o $dir/MutationCorpus.o $dir/FixtureSchemas.o $dir/corpus.o"
 # MCU images also link the stack meter (Integration/MCU/support/stack.c).
 mcu_objects="$objects $dir/stack.o"
 cflags="-Os -ffreestanding -fno-builtin -ffunction-sections -fdata-sections -Wall -Werror"
@@ -213,27 +218,27 @@ require_stack_report() {
 case "$target" in
   wasm)
     # No pipe: the exit status must be node's, not tee's.
-    node Integration/Wasm/run-probe.mjs "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?
+    timeout 300 node Integration/Wasm/run-probe.mjs "$image" > "$dir/run.log" 2>&1 && status=0 || status=$?
     cat "$dir/run.log"
     if [ "$status" -ne 0 ]; then echo "wasm: FAIL (node exit $status)"; exit 1; fi
 
     # The exchange module (§4.6): its own image, so that the probe stays as is.
     # shellcheck disable=SC2086
     swiftc $common -target "$triple" -module-name WasmExchange -I "$core/modules" -I "$dir/modules" \
-      -c Integration/Wasm/Exports.swift Integration/Probe/TelemetryProbe.swift -o "$dir/WasmExchange.o"
+      -c Integration/Wasm/Exports.swift Integration/Wasm/WasmFixtures.swift Integration/Probe/TelemetryProbe.swift -o "$dir/WasmExchange.o"
     # shellcheck disable=SC2086
     clang --target=wasm32-unknown-unknown $cflags -c Integration/Wasm/exports.c -o "$dir/exports.o"
     exports=""
     for name in buffer_ptr capacity encode result_ptr result_len verify check; do exports="$exports --export=fb_$name"; done
     # shellcheck disable=SC2086
     wasm-ld --no-entry --export-memory $exports --gc-sections -Map="$dir/exchange.map" -o "$dir/exchange.wasm" \
-      "$dir/WasmExchange.o" "$dir/exports.o" "$dir/TelemetryBindings.o" "$core/FlatBuffersCore.o" "$dir/runtime.o"
+      "$dir/WasmExchange.o" "$dir/exports.o" "$dir/FixtureSchemas.o" "$dir/TelemetryBindings.o" "$core/FlatBuffersCore.o" "$dir/runtime.o"
     llvm-nm "$dir/exchange.wasm" > "$dir/exchange-nm.txt"
     if ! grep -qw fb_encode "$dir/exchange-nm.txt" || grep -Ew "$allocators" "$dir/exchange-nm.txt"; then
       echo "audit: exchange.wasm is unreadable or has an allocator"; exit 1
     fi
     sh Scripts/build-interop-js.sh
-    node .build/interop-js/dist/src/wasm.js "$dir/exchange.wasm" Interop/fixtures
+    timeout 300 node .build/interop-js/dist/src/wasm.js "$dir/exchange.wasm" Interop/fixtures
     ;;
   cortex-m0)
     # Vector table at 0: initial SP inside RAM, Reset handler with Thumb bit.
