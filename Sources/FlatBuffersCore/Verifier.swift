@@ -238,13 +238,13 @@ public enum FlatBufferVerifier<Schema: VerificationSchema, let D: Int> {
             let index = Int(frame.next)
             switch frame.kind {
             case .table:
-                guard let rule = Schema.field(of: Int(frame.type), at: index) else {
-                    depth = top
-                    continue
-                }
-                stack[top].next &+= 1
-                if let child = try run.check(rule, ofTableAt: Int(frame.position), schema: Schema.self) {
+                var next = index
+                let child = try run.nextChild(of: frame, from: &next, schema: Schema.self)
+                stack[top].next = UInt32(truncatingIfNeeded: next)
+                if let child {
                     try run.push(child, on: &stack, depth: &depth)
+                } else {
+                    depth = top
                 }
             case .tableVector:
                 guard index < Int(frame.count) else {
@@ -343,14 +343,30 @@ struct VerificationRun: ~Escapable {
         try validateUTF8(bytes, from: q &+ 4, count: n)
     }
 
-    /// Checks `rule` in the table at `position`. Returns the frame to push
+    /// Checks the fields of a table from index `next` on, up to the first
+    /// child to walk; `nil` after the last field. One fully validated reader
+    /// serves the whole run of fields (decision Q20): making one per field
+    /// cost 18 % more cycles on ESP32-C6.
+    @inlinable
+    @_lifetime(self: copy self)
+    mutating func nextChild<S: VerificationSchema>(
+        of frame: VerificationFrame, from next: inout Int, schema: S.Type
+    ) throws(FlatBufferError) -> VerificationFrame? {
+        let t = try TableReader(bytes, table: Int(frame.position), headerEnd: headerEnd)
+        while let rule = S.field(of: Int(frame.type), at: next) {
+            next &+= 1
+            if let child = try check(rule, in: t, schema: S.self) { return child }
+        }
+        return nil
+    }
+
+    /// Checks `rule` in table `t`. Returns the frame to push
     /// for a child table, a table vector or a union vector.
     @inlinable
     @_lifetime(self: copy self)
     mutating func check<S: VerificationSchema>(
-        _ rule: FieldRule, ofTableAt position: Int, schema: S.Type
+        _ rule: FieldRule, in t: borrowing TableReader, schema: S.Type
     ) throws(FlatBufferError) -> VerificationFrame? {
-        let t = try TableReader(bytes, table: position, headerEnd: headerEnd)
         switch rule.kind {
         case .scalar:
             try checkPowerOfTwo(rule.size)
