@@ -21,7 +21,7 @@ modules and any code that must not allocate.
 - **No traps on input.** Every range, offset and narrowing is checked before use. Failures are typed (`throws(FlatBufferError)`) and carry a stable numeric code.
 - **Interoperable** with the official `flatc` and JS/TS implementations: classic 32-bit offsets, plain and size-prefixed messages, file identifiers.
 
-> **Status: 0.1.1, the first release.** The runtime is complete for the features listed below and checked against `flatc` and the official JS library. There is no code generator yet: bindings and verification schemas are written by hand, as the examples show. The API may change before 1.0.
+> **Status: 0.2.0.** The runtime is complete for the features listed below and checked against `flatc` and the official JS library. There is no code generator yet: bindings and verification schemas are written by hand, as the examples show. The API may change before 1.0.
 
 ## Installation
 
@@ -29,7 +29,7 @@ Needs Swift 6.4 or later, see [Requirements](#requirements).
 
 ```swift
 // Package.swift
-.package(url: "https://github.com/nikolay-kapustin/SwiftEmbeddedFlatBuffers.git", .upToNextMinor(from: "0.1.0")),
+.package(url: "https://github.com/nikolay-kapustin/SwiftEmbeddedFlatBuffers.git", .upToNextMinor(from: "0.2.0")),
 
 // in the target
 dependencies: [.product(name: "FlatBuffersEmbedded", package: "SwiftEmbeddedFlatBuffers")],

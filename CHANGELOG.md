@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-16)
+
+Faster building of messages. The public API has not changed.
 
 - Building a message is faster on the host: 3.6 → 2.6 µs for the benchmark
   message with the same bindings, with less code and stack on Cortex-M0.
