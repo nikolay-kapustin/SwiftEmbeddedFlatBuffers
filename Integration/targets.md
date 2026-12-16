@@ -1,7 +1,7 @@
 # Targets, tools and budgets
 
 What the library is checked on, with which tools and flags, and the limits
-of the hardware target. Measurements were taken on 2026-12-15 and change
+of the hardware target. Measurements were taken on 2026-12-16 and change
 with the compiler; the limits are enforced by the scripts.
 
 ## Targets
@@ -59,17 +59,17 @@ by the `host` profile). A missing or zero measurement is a failure; only
 |---|---:|---:|---|
 | Stack of one `verifyRoot` (`D = 8`) | 1024 bytes | 912 bytes | board run |
 | Stack of the heaviest probe | 4096 bytes | 3312 bytes | board run; `rv32` in QEMU |
-| Code, `.text` with constants | 40 960 bytes | 33 372 bytes | `esp32c6` build |
+| Code, `.text` with constants | 40 960 bytes | 33 024 bytes | `esp32c6` build |
 | Static data, `.data` + `.bss` | 1024 bytes | 804 bytes | `esp32c6` build |
-| Mean time of one `verifyRoot` | 250 µs | 157 µs | board run, system timer |
-| Slowest `verifyRoot` | 40 000 cycles | 25 012 cycles | board run, cycle counter |
+| Mean time of one `verifyRoot` | 250 µs | 160 µs | board run, system timer |
+| Slowest `verifyRoot` | 40 000 cycles | 25 549 cycles | board run, cycle counter |
 
 - The reference load is part of the check: the probe's Telemetry frame of
   536 bytes and 21 objects, verified 256 times at 160 MHz. 40 000 cycles are
   250 µs at that clock. The slowest of 256 calls is an observation, not a
   guaranteed worst case (WCET).
-- The cycle count moves by a few percent with the placement of the code: an
-  earlier image with the same Swift code took 25 976 cycles.
+- The cycle count moves by a few percent with the placement of the code: earlier
+  images with the same verifier took from 25 012 to 25 976 cycles.
 - The code runs from SRAM. From flash, through the cache, the time differs.
 - Code is the library, the Telemetry bindings, the probes and the board
   support, without the corrupted-message corpus. It is not the size of the
@@ -84,11 +84,11 @@ Where the image of the code measurement lies in SRAM:
 
 | Section | Bytes | |
 |---|---:|---|
-| `.text` | 33 372 | code and constants |
+| `.text` | 33 024 | code and constants |
 | `.swift_modhash` | 48 | constant, 16 bytes per Swift module |
 | `.data` | 148 | mutable |
 | `.bss` | 656 | mutable, 640 of them the message buffer |
-| Total, start of the image to `__bss_end` | 34 224 | |
+| Total, start of the image to `__bss_end` | 33 880 | |
 
 The static data limit covers the mutable sections. The build prints the
 total as well; it has no limit.
@@ -99,11 +99,11 @@ No limits are set for these; the numbers are for comparison.
 
 | | Cortex-M0 | RV32 |
 |---|---:|---:|
-| Code, `.text` with constants | 28 784 bytes | 31 512 bytes |
+| Code, `.text` with constants | 28 020 bytes | 31 164 bytes |
 | `.data` / `.bss` | 144 / 0 bytes | 148 / 0 bytes |
-| Stack of `fb_probe` | 800 bytes | 800 bytes |
-| Stack of `fb_probe_large_struct` | 2532 bytes | 2532 bytes |
-| Stack of `fb_probe_telemetry` | 3400 bytes | 3312 bytes |
+| Stack of `fb_probe` | 752 bytes | 672 bytes |
+| Stack of `fb_probe_large_struct` | 2520 bytes | 2420 bytes |
+| Stack of `fb_probe_telemetry` | 3392 bytes | 3312 bytes |
 
 QEMU does not model timing, so there are no time figures here.
 

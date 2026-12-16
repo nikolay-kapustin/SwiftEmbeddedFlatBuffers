@@ -38,13 +38,18 @@ public struct Vec3: ~Escapable {
     public static let alignment = 4
     public let view: StructView
 
+    @inlinable
     @_lifetime(copy view)
     public init(_ view: StructView) { self.view = view }
 
+    @inlinable
     public func x() throws(FlatBufferError) -> Float32 { try view.scalar(Float32.self, at: 0) }
+    @inlinable
     public func y() throws(FlatBufferError) -> Float32 { try view.scalar(Float32.self, at: 4) }
+    @inlinable
     public func z() throws(FlatBufferError) -> Float32 { try view.scalar(Float32.self, at: 8) }
 
+    @inlinable
     public static func write(
         into buffer: inout StructBuffer<12>, x: Float32, y: Float32, z: Float32
     ) throws(FlatBufferError) {
@@ -61,12 +66,16 @@ public struct Stamp: ~Escapable {
     public static let alignment = 8
     public let view: StructView
 
+    @inlinable
     @_lifetime(copy view)
     public init(_ view: StructView) { self.view = view }
 
+    @inlinable
     public func seconds() throws(FlatBufferError) -> UInt64 { try view.scalar(UInt64.self, at: 0) }
+    @inlinable
     public func nanos() throws(FlatBufferError) -> UInt32 { try view.scalar(UInt32.self, at: 8) }
 
+    @inlinable
     public static func write(
         into buffer: inout StructBuffer<16>, seconds: UInt64, nanos: UInt32
     ) throws(FlatBufferError) {
@@ -83,14 +92,19 @@ public struct Reading: ~Escapable {
     public static let fieldCount = 3
     public let table: TableReader
 
+    @inlinable
     @_lifetime(copy table)
     public init(_ table: TableReader) { self.table = table }
 
+    @inlinable
     public func sensor() throws(FlatBufferError) -> UInt32 { try table.uint32(slot: 0) }
+    @inlinable
     public func value() throws(FlatBufferError) -> Float64 { try table.float64(slot: 1) }
+    @inlinable
     @_lifetime(copy self)
     public func label() throws(FlatBufferError) -> FBStringView? { try table.string(slot: 2) }
 
+    @inlinable
     public static func create<let N: Int>(
         builder: inout FlatBufferBuilder<N>, sensor: UInt32 = 0, value: Float64 = 0,
         label: Offset<StringRef>? = nil
@@ -110,13 +124,17 @@ public struct Alarm: ~Escapable {
     public static let fieldCount = 2
     public let table: TableReader
 
+    @inlinable
     @_lifetime(copy table)
     public init(_ table: TableReader) { self.table = table }
 
+    @inlinable
     public func code() throws(FlatBufferError) -> UInt16 { try table.uint16(slot: 0) }
+    @inlinable
     @_lifetime(copy self)
     public func message() throws(FlatBufferError) -> FBStringView { try table.requiredString(slot: 1) }
 
+    @inlinable
     public static func create<let N: Int>(
         builder: inout FlatBufferBuilder<N>, code: UInt16 = 0, message: Offset<StringRef>
     ) throws(FlatBufferError) -> Offset<AlarmKind> {
@@ -134,12 +152,16 @@ public struct Calibration: ~Escapable {
     public static let fieldCount = 2
     public let table: TableReader
 
+    @inlinable
     @_lifetime(copy table)
     public init(_ table: TableReader) { self.table = table }
 
+    @inlinable
     public func offset() throws(FlatBufferError) -> Float32 { try table.float32(slot: 0, default: 0) }
+    @inlinable
     public func gain() throws(FlatBufferError) -> Float32 { try table.float32(slot: 1, default: 1) }
 
+    @inlinable
     public static func create<let N: Int>(
         builder: inout FlatBufferBuilder<N>, offset: Float32 = 0, gain: Float32 = 1
     ) throws(FlatBufferError) -> Offset<CalibrationKind> {
@@ -157,18 +179,23 @@ public struct Device: ~Escapable {
     public static let fieldCount = 3
     public let table: TableReader
 
+    @inlinable
     @_lifetime(copy table)
     public init(_ table: TableReader) { self.table = table }
 
+    @inlinable
     @_lifetime(copy self)
     public func name() throws(FlatBufferError) -> FBStringView { try table.requiredString(slot: 0) }
+    @inlinable
     public func serial() throws(FlatBufferError) -> UInt64 { try table.uint64(slot: 1) }
+    @inlinable
     @_lifetime(copy self)
     public func parent() throws(FlatBufferError) -> Device? {
         guard let child = try table.table(slot: 2) else { return nil }
         return Device(child)
     }
 
+    @inlinable
     public static func create<let N: Int>(
         builder: inout FlatBufferBuilder<N>, name: Offset<StringRef>, serial: UInt64 = 0,
         parent: Offset<DeviceKind>? = nil
@@ -202,14 +229,17 @@ public enum EventValue: ~Escapable {
 
 /// Choices for writing an `Event`: a tag paired with its table kind.
 public enum EventChoice {
+    @inlinable
     public static func reading(_ target: Offset<ReadingKind>) throws(FlatBufferError) -> UnionOffset<EventUnion> {
         try UnionOffset(tag: EventType.reading.rawValue, target: target)
     }
+    @inlinable
     public static func alarm(_ target: Offset<AlarmKind>) throws(FlatBufferError) -> UnionOffset<EventUnion> {
         try UnionOffset(tag: EventType.alarm.rawValue, target: target)
     }
 }
 
+@inlinable
 @_lifetime(copy value)
 func eventValue(_ value: UnionReader, strict: Bool) throws(FlatBufferError) -> EventValue {
     switch value.tag {
@@ -232,11 +262,13 @@ public struct Frame: ~Escapable {
     public static let maxFieldCount = 25
     public let table: TableReader
 
+    @inlinable
     @_lifetime(copy table)
     public init(_ table: TableReader) { self.table = table }
 
     /// Checks the frame, the identifier and the root table only. Use
     /// `verify` before trusting the whole message.
+    @inlinable
     @_lifetime(copy bytes)
     public static func root(
         from bytes: Span<UInt8>, framing: Framing = .plain
@@ -245,6 +277,7 @@ public struct Frame: ~Escapable {
     }
 
     /// Full verification of every known field (stack of 8 frames).
+    @inlinable
     public static func verify(
         _ bytes: Span<UInt8>, framing: Framing = .plain, limits: VerificationLimits
     ) throws(FlatBufferError) -> VerificationSummary {
@@ -253,69 +286,95 @@ public struct Frame: ~Escapable {
             identifier: telemetryIdentifier, limits: limits)
     }
 
+    @inlinable
     public func b() throws(FlatBufferError) -> Bool { try table.bool(slot: 0) }
+    @inlinable
     public func i8() throws(FlatBufferError) -> Int8 { try table.int8(slot: 1) }
+    @inlinable
     public func u8() throws(FlatBufferError) -> UInt8 { try table.uint8(slot: 2) }
+    @inlinable
     public func i16() throws(FlatBufferError) -> Int16 { try table.int16(slot: 3) }
+    @inlinable
     public func u16() throws(FlatBufferError) -> UInt16 { try table.uint16(slot: 4) }
+    @inlinable
     public func i32() throws(FlatBufferError) -> Int32 { try table.int32(slot: 5) }
+    @inlinable
     public func u32() throws(FlatBufferError) -> UInt32 { try table.uint32(slot: 6) }
+    @inlinable
     public func i64() throws(FlatBufferError) -> Int64 { try table.int64(slot: 7) }
+    @inlinable
     public func u64() throws(FlatBufferError) -> UInt64 { try table.uint64(slot: 8) }
+    @inlinable
     public func f32() throws(FlatBufferError) -> Float32 { try table.float32(slot: 9) }
+    @inlinable
     public func f64() throws(FlatBufferError) -> Float64 { try table.float64(slot: 10) }
+    @inlinable
     public func mode() throws(FlatBufferError) -> Mode {
         Mode(rawValue: try table.uint8(slot: 11, default: Mode.active.rawValue))
     }
+    @inlinable
     public func limit() throws(FlatBufferError) -> Int32 { try table.int32(slot: 12, default: 100) }
+    @inlinable
     public func battery() throws(FlatBufferError) -> UInt8? { try table.optionalUInt8(slot: 13) }
 
+    @inlinable
     @_lifetime(copy self)
     public func stamp() throws(FlatBufferError) -> Stamp? {
         guard let view = try table.structField(slot: 14, size: Stamp.size, alignment: Stamp.alignment)
         else { return nil }
         return Stamp(view)
     }
+    @inlinable
     @_lifetime(copy self)
     public func position() throws(FlatBufferError) -> Vec3? {
         guard let view = try table.structField(slot: 15, size: Vec3.size, alignment: Vec3.alignment)
         else { return nil }
         return Vec3(view)
     }
+    @inlinable
     @_lifetime(copy self)
     public func name() throws(FlatBufferError) -> FBStringView? { try table.string(slot: 16) }
+    @inlinable
     @_lifetime(copy self)
     public func tags() throws(FlatBufferError) -> VectorReader<StringRef>? { try table.stringVector(slot: 17) }
+    @inlinable
     @_lifetime(copy self)
     public func samples() throws(FlatBufferError) -> VectorReader<Int16>? {
         try table.vector(of: Int16.self, slot: 18)
     }
+    @inlinable
     @_lifetime(copy self)
     public func path() throws(FlatBufferError) -> VectorReader<StructRef<Vec3Kind>>? {
         try table.structVector(of: Vec3Kind.self, slot: 19, size: Vec3.size, alignment: Vec3.alignment)
     }
+    @inlinable
     @_lifetime(copy self)
     public func readings() throws(FlatBufferError) -> VectorReader<TableRef<ReadingKind>>? {
         try table.tableVector(of: ReadingKind.self, slot: 20)
     }
+    @inlinable
     @_lifetime(copy self)
     public func device() throws(FlatBufferError) -> Device { Device(try table.requiredTable(slot: 21)) }
 
+    @inlinable
     public func eventType() throws(FlatBufferError) -> EventType {
         EventType(rawValue: try table.uint8(slot: 22))
     }
     /// The event, `nil` for NONE; an unknown tag is `.unknown(tag)`.
+    @inlinable
     @_lifetime(copy self)
     public func event() throws(FlatBufferError) -> EventValue? {
         guard let value = try table.union(typeSlot: 22, valueSlot: 23) else { return nil }
         return try eventValue(value, strict: false)
     }
     /// Like `event`, but an unknown tag is `unknownUnionTag`.
+    @inlinable
     @_lifetime(copy self)
     public func strictEvent() throws(FlatBufferError) -> EventValue? {
         guard let value = try table.union(typeSlot: 22, valueSlot: 23) else { return nil }
         return try eventValue(value, strict: true)
     }
+    @inlinable
     @_lifetime(copy self)
     public func calibration() throws(FlatBufferError) -> Calibration? {
         guard let child = try table.table(slot: 24) else { return nil }
@@ -325,92 +384,117 @@ public struct Frame: ~Escapable {
     // Staged writing: `start`, any `add…`, then `end`, which checks the
     // required `device`. Children must be finished before `start`.
 
+    @inlinable
     public static func start<let N: Int>(_ builder: inout FlatBufferBuilder<N>) throws(FlatBufferError) {
         try builder.startTable(fieldCount: fieldCount)
     }
+    @inlinable
     public static func addB<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Bool) throws(FlatBufferError) {
         try b.add(slot: 0, value: v, default: false)
     }
+    @inlinable
     public static func addI8<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Int8) throws(FlatBufferError) {
         try b.add(slot: 1, value: v, default: 0)
     }
+    @inlinable
     public static func addU8<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: UInt8) throws(FlatBufferError) {
         try b.add(slot: 2, value: v, default: 0)
     }
+    @inlinable
     public static func addI16<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Int16) throws(FlatBufferError) {
         try b.add(slot: 3, value: v, default: 0)
     }
+    @inlinable
     public static func addU16<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: UInt16) throws(FlatBufferError) {
         try b.add(slot: 4, value: v, default: 0)
     }
+    @inlinable
     public static func addI32<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Int32) throws(FlatBufferError) {
         try b.add(slot: 5, value: v, default: 0)
     }
+    @inlinable
     public static func addU32<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: UInt32) throws(FlatBufferError) {
         try b.add(slot: 6, value: v, default: 0)
     }
+    @inlinable
     public static func addI64<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Int64) throws(FlatBufferError) {
         try b.add(slot: 7, value: v, default: 0)
     }
+    @inlinable
     public static func addU64<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: UInt64) throws(FlatBufferError) {
         try b.add(slot: 8, value: v, default: 0)
     }
+    @inlinable
     public static func addF32<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Float32) throws(FlatBufferError) {
         try b.add(slot: 9, value: v, default: 0)
     }
+    @inlinable
     public static func addF64<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Float64) throws(FlatBufferError) {
         try b.add(slot: 10, value: v, default: 0)
     }
+    @inlinable
     public static func addMode<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Mode) throws(FlatBufferError) {
         try b.add(slot: 11, value: v.rawValue, default: Mode.active.rawValue)
     }
+    @inlinable
     public static func addLimit<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Int32) throws(FlatBufferError) {
         try b.add(slot: 12, value: v, default: 100)
     }
+    @inlinable
     public static func addBattery<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: UInt8?) throws(FlatBufferError) {
         try b.addOptional(slot: 13, value: v)
     }
+    @inlinable
     public static func addStamp<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: inout StructBuffer<16>
     ) throws(FlatBufferError) {
         try b.addStruct(slot: 14, buffer: &v, alignment: Stamp.alignment)
     }
+    @inlinable
     public static func addPosition<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: inout StructBuffer<12>
     ) throws(FlatBufferError) {
         try b.addStruct(slot: 15, buffer: &v, alignment: Vec3.alignment)
     }
+    @inlinable
     public static func addName<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Offset<StringRef>) throws(FlatBufferError) {
         try b.addOffset(slot: 16, target: v)
     }
+    @inlinable
     public static func addTags<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: Offset<VectorRef<StringRef>>
     ) throws(FlatBufferError) {
         try b.addOffset(slot: 17, target: v)
     }
+    @inlinable
     public static func addSamples<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: Offset<VectorRef<Int16>>
     ) throws(FlatBufferError) {
         try b.addOffset(slot: 18, target: v)
     }
+    @inlinable
     public static func addPath<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: Offset<VectorRef<StructRef<Vec3Kind>>>
     ) throws(FlatBufferError) {
         try b.addOffset(slot: 19, target: v)
     }
+    @inlinable
     public static func addReadings<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: Offset<VectorRef<TableRef<ReadingKind>>>
     ) throws(FlatBufferError) {
         try b.addOffset(slot: 20, target: v)
     }
+    @inlinable
     public static func addDevice<let N: Int>(_ b: inout FlatBufferBuilder<N>, _ v: Offset<DeviceKind>) throws(FlatBufferError) {
         try b.addOffset(slot: 21, target: v)
     }
+    @inlinable
     public static func addEvent<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: UnionOffset<EventUnion>?
     ) throws(FlatBufferError) {
         try b.addUnion(typeSlot: 22, valueSlot: 23, value: v)
     }
+    @inlinable
     public static func addCalibration<let N: Int>(
         _ b: inout FlatBufferBuilder<N>, _ v: Offset<CalibrationKind>
     ) throws(FlatBufferError) {
@@ -419,6 +503,7 @@ public struct Frame: ~Escapable {
 
     /// Closes the table. A missing required `device` is
     /// `missingRequiredField`; any error leaves the builder failed.
+    @inlinable
     public static func end<let N: Int>(_ builder: inout FlatBufferBuilder<N>) throws(FlatBufferError) -> Offset<FrameKind> {
         do throws(FlatBufferError) {
             guard try builder.hasField(21) else { throw .missingRequiredField }
@@ -429,6 +514,7 @@ public struct Frame: ~Escapable {
         }
     }
 
+    @inlinable
     public static func finish<let N: Int>(
         builder: inout FlatBufferBuilder<N>, root: Offset<FrameKind>, framing: Framing = .plain
     ) throws(FlatBufferError) {
@@ -448,6 +534,7 @@ public enum TelemetrySchema: VerificationSchema {
     public static let device = 4
     public static let event = 0
 
+    @inlinable
     public static func field(of type: Int, at index: Int) -> FieldRule? {
         switch type {
         case frame:
@@ -509,6 +596,7 @@ public enum TelemetrySchema: VerificationSchema {
         }
     }
 
+    @inlinable
     public static func unionMember(of union: Int, tag: UInt8) -> Int? {
         guard union == event else { return nil }
         switch tag {

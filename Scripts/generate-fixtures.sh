@@ -8,6 +8,7 @@
 # Outputs (relative to the project root):
 #   Interop/fixtures/*.bin                         flatc output, committed
 #   Tests/FlatBuffersCoreTests/Fixtures.generated.swift
+#   Integration/Benchmark/.../Telemetry_generated.swift   flatc --swift
 # It also checks that flatc itself reads the old and new evolution buffers
 # with the other schema version.
 set -eu
@@ -19,7 +20,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 bin="$tmp/Interop/fixtures"
 swift_out="$tmp/Tests/FlatBuffersCoreTests"
-mkdir -p "$bin" "$swift_out" "$tmp/prefixed" "$tmp/json"
+google=Integration/Benchmark/Sources/Benchmark
+mkdir -p "$bin" "$swift_out" "$tmp/$google" "$tmp/prefixed" "$tmp/json"
 
 schema=Integration/Schema
 fx=Interop/fixtures
@@ -75,6 +77,7 @@ print("fixtures: flatc envelope V2 reads V1 ok, V1 refuses to print V2 (unknown 
 PY
 
 python3 -I Scripts/fixtures-to-swift.py "$bin" > "$swift_out/Fixtures.generated.swift"
+flatc --swift -o "$tmp/$google" "$schema/Telemetry.fbs"
 
 case "$mode" in
   check)
@@ -88,13 +91,15 @@ case "$mode" in
     done
     cmp -s "$swift_out/Fixtures.generated.swift" Tests/FlatBuffersCoreTests/Fixtures.generated.swift \
       || { echo "fixtures: Fixtures.generated.swift differs"; status=1; }
+    cmp -s "$tmp/$google/Telemetry_generated.swift" "$google/Telemetry_generated.swift" \
+      || { echo "fixtures: $google/Telemetry_generated.swift differs"; status=1; }
     [ "$status" -eq 0 ] && echo "fixtures: reproducible, match the committed files"
     exit "$status"
     ;;
   write)
     dest=${2:?write needs a destination directory}
     mkdir -p "$dest"
-    cp -R "$tmp/Interop" "$tmp/Tests" "$dest/"
+    cp -R "$tmp/Interop" "$tmp/Tests" "$tmp/Integration" "$dest/"
     echo "fixtures: written to $dest"
     ;;
   *) echo "unknown mode: $mode" >&2; exit 2 ;;

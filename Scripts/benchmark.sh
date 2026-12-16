@@ -1,26 +1,23 @@
 #!/bin/sh
-# Host benchmark (Integration/Benchmark/main.swift): needs a local Swift 6.4
-# toolchain and an otherwise idle machine. Not part of any test profile.
+# Host benchmark against Google's Swift FlatBuffers (Integration/Benchmark):
+# needs a local Swift 6.4 toolchain and an otherwise idle machine. The first
+# run downloads google/flatbuffers into .build/benchmark; nothing is
+# installed. Not part of any test profile. Prints Markdown to paste.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
-out=.build/benchmark
-rm -rf "$out"
-mkdir -p "$out"
-flags="-swift-version 6 -enable-experimental-feature Lifetimes -O -wmo -I $out"
-if [ "$(uname -s)" = Darwin ]; then flags="$flags -target $(uname -m)-apple-macosx26.0"; fi
+swift build -c release --package-path Integration/Benchmark --scratch-path .build/benchmark >&2
 
-# module NAME SOURCE
-module() {
-  # shellcheck disable=SC2086
-  swiftc $flags -parse-as-library -module-name "$1" -emit-module \
-    -emit-module-path "$out/$1.swiftmodule" -c $2 -o "$out/$1.o"
-}
-module FlatBuffersCore "Sources/FlatBuffersCore/*.swift"
-module TelemetryBindings Integration/Schema/TelemetryBindings.swift
-module FixtureSchemas Integration/Fixtures/FixtureSchemas.swift
-# shellcheck disable=SC2086
-swiftc $flags -module-name Benchmark Integration/Benchmark/main.swift \
-  Integration/Probe/TelemetryProbe.swift Integration/Corpus/MutationCorpus.swift "$out"/*.o -o "$out/benchmark"
-"$out/benchmark"
+if [ "$(uname -s)" = Darwin ]; then
+  cpu=$(sysctl -n machdep.cpu.brand_string)
+  os="macOS $(sw_vers -productVersion)"
+else
+  # ARM kernels do not always name the processor.
+  cpu=$(sed -n 's/^model name[^:]*: *//p' /proc/cpuinfo | head -n 1)
+  os=$(. /etc/os-release && echo "$PRETTY_NAME")
+fi
+echo "${cpu:-unknown CPU}, $(uname -m), $os"
+swift --version 2>/dev/null | grep -m 1 'Swift version'
+echo
+exec .build/benchmark/release/Benchmark
