@@ -7,6 +7,8 @@
   Checks and error codes are unchanged.
 - The Telemetry bindings are `@inlinable`. Bindings in a module of their own
   need it: without it the same message took 9.3 µs.
+- `Scripts/benchmark.sh` compares the library with Google's Swift FlatBuffers
+  25.9.23 on your machine and prints a Markdown table.
 
 ## 0.1.0 (2026-12-16)
 
